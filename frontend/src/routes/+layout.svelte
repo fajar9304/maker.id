@@ -2,6 +2,7 @@
 	import '../app.css';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { fetchHealth, getApiBaseUrl } from '$lib/api';
 	import {
 		initPreferences,
 		preferences,
@@ -11,7 +12,31 @@
 
 	let { children } = $props();
 	let scrolled = $state(false);
+	let apiStatus = $state<'idle' | 'unconfigured' | 'connected_db' | 'connected_nodb' | 'unreachable'>(
+		'idle'
+	);
 	let isLanding = $derived(page.url.pathname === '/');
+
+	let apiStatusText = $derived.by(() => {
+		const isEn = preferences.lang === 'en';
+		if (apiStatus === 'connected_db') {
+			return isEn ? 'API connected · database active' : 'API terhubung · database aktif';
+		}
+		if (apiStatus === 'connected_nodb') {
+			return isEn ? 'API connected · database inactive' : 'API terhubung · database nonaktif';
+		}
+		if (apiStatus === 'unreachable') {
+			return isEn
+				? 'API unreachable · using local estimate'
+				: 'API tidak terjangkau · memakai estimasi lokal';
+		}
+		if (apiStatus === 'unconfigured') {
+			return isEn
+				? 'API URL not set · using local estimate'
+				: 'URL API belum diatur · memakai estimasi lokal';
+		}
+		return '';
+	});
 
 	let labels = $derived(
 		preferences.lang === 'en'
@@ -46,7 +71,29 @@
 
 		updateScroll();
 		window.addEventListener('scroll', updateScroll, { passive: true });
-		return () => window.removeEventListener('scroll', updateScroll);
+
+		const controller = new AbortController();
+		if (!getApiBaseUrl()) {
+			apiStatus = 'unconfigured';
+		} else {
+			void fetchHealth(controller.signal)
+				.then((health) => {
+					if (!health) {
+						apiStatus = 'unconfigured';
+						return;
+					}
+					apiStatus = health.db_connected ? 'connected_db' : 'connected_nodb';
+				})
+				.catch((err: unknown) => {
+					if (err instanceof DOMException && err.name === 'AbortError') return;
+					apiStatus = 'unreachable';
+				});
+		}
+
+		return () => {
+			controller.abort();
+			window.removeEventListener('scroll', updateScroll);
+		};
 	});
 </script>
 
@@ -166,6 +213,11 @@
 			<p class="text-sm text-ink-muted">
 				{labels.footerTagline}
 			</p>
+			{#if apiStatusText}
+				<p class="text-sm {apiStatus === 'connected_db' ? 'text-ok' : 'text-ink-muted'}">
+					{apiStatusText}
+				</p>
+			{/if}
 		</div>
 		<div class="flex items-center gap-6 text-sm font-medium">
 			<a

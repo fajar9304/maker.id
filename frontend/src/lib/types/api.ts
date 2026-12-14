@@ -85,6 +85,19 @@ export interface PriceEstimateResponse {
 	estimated_sla_days: number;
 }
 
+export interface HealthResponse {
+	status: string;
+	service: string;
+	db_connected: boolean;
+}
+
+export interface ApiErrorEnvelope {
+	error?: {
+		code?: string;
+		message?: string;
+	};
+}
+
 export interface ExhaustBrief {
 	vehicle_brand: string;
 	vehicle_model: string;

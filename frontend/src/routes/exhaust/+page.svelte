@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import ExhaustStage3D, { type ExhaustCameraPreset } from '$lib/components/ExhaustStage3D.svelte';
+	import { EXHAUST_TEMPLATE_ID, fetchPricingEstimate } from '$lib/api';
 	import { preferences } from '$lib/state/preferences.svelte';
 	import {
 		calcExhaustAddonIdr,
@@ -17,6 +18,7 @@
 		type HeaderType,
 		type HeatShieldType,
 		type PackagingType,
+		type PriceEstimateResponse,
 		type SilencerShape,
 		type SoundProfile
 	} from '$lib/types/api';
@@ -142,6 +144,10 @@
 	} | null>(null);
 	let summaryDialog: HTMLDialogElement | undefined = $state();
 	let capturedSnapshot = $state<string | null>(null);
+	let serverEstimate = $state<PriceEstimateResponse | null>(null);
+	let estimateStatus = $state<'idle' | 'loading' | 'verified' | 'local' | 'error'>('idle');
+	let estimateError = $state('');
+	let estimateAbort: AbortController | null = null;
 	let audioCtx: AudioContext | null = null;
 	let audioStopTimer: ReturnType<typeof setTimeout> | null = null;
 	let draftLoaded = false;
@@ -527,6 +533,37 @@
 	function openSummary() {
 		capturedSnapshot = stageRef?.captureSnapshot() ?? null;
 		summaryDialog?.showModal();
+
+		estimateAbort?.abort();
+		estimateAbort = new AbortController();
+		serverEstimate = null;
+		estimateError = '';
+		estimateStatus = 'loading';
+
+		void fetchPricingEstimate(
+			{
+				template_id: EXHAUST_TEMPLATE_ID,
+				qty: safeQty,
+				packaging_type: packagingType,
+				requires_wood_crating: true,
+				exhaust_parts: parts,
+				has_engraving: hasEngraving
+			},
+			estimateAbort.signal
+		)
+			.then((res) => {
+				if (!res) {
+					estimateStatus = 'local';
+					return;
+				}
+				serverEstimate = res;
+				estimateStatus = 'verified';
+			})
+			.catch((err: unknown) => {
+				if (err instanceof DOMException && err.name === 'AbortError') return;
+				estimateError = err instanceof Error ? err.message : '';
+				estimateStatus = 'error';
+			});
 	}
 
 	function finishLabel(id: ExhaustFinish): string {
@@ -605,7 +642,10 @@
 			// Ignore malformed draft
 		}
 		draftLoaded = true;
-		return () => stopAudioPreview();
+		return () => {
+			estimateAbort?.abort();
+			stopAudioPreview();
+		};
 	});
 
 	$effect(() => {
@@ -1506,7 +1546,34 @@
 			</div>
 			<div>
 				<div class="text-ink-muted">{isEn ? 'Total estimate' : 'Estimasi total'}</div>
-				<div class="font-semibold text-ink tabular-nums">{formatIdr(estimatedTotalIdr)}</div>
+				<div class="font-semibold text-ink tabular-nums">
+					{formatIdr(serverEstimate ? serverEstimate.total_idr : estimatedTotalIdr)}
+				</div>
+				{#if estimateStatus === 'loading'}
+					<div class="mt-0.5 text-sm text-ink-muted">
+						{isEn ? 'Verifying price with server...' : 'Memverifikasi harga ke server...'}
+					</div>
+				{:else if estimateStatus === 'verified' && serverEstimate}
+					<div class="mt-0.5 text-sm text-ok tabular-nums">
+						{isEn
+							? `Server verified · SLA ${serverEstimate.estimated_sla_days} days`
+							: `Terverifikasi server · SLA ${serverEstimate.estimated_sla_days} hari`}
+					</div>
+				{:else if estimateStatus === 'error'}
+					<div class="mt-0.5 text-sm text-ink-muted">
+						{estimateError
+							? isEn
+								? `Using local estimate (${estimateError})`
+								: `Memakai estimasi lokal (${estimateError})`
+							: isEn
+								? 'Using local estimate (server unreachable)'
+								: 'Memakai estimasi lokal (server belum terjangkau)'}
+					</div>
+				{:else if estimateStatus === 'local'}
+					<div class="mt-0.5 text-sm text-ink-muted">
+						{isEn ? 'Local estimate (API URL not set)' : 'Estimasi lokal (URL API belum diatur)'}
+					</div>
+				{/if}
 			</div>
 		</div>
 

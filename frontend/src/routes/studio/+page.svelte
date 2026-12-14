@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import StoneStage3D from '$lib/components/StoneStage3D.svelte';
+	import { ENGRAVING_TEMPLATE_ID, fetchPricingEstimate } from '$lib/api';
 	import { preferences } from '$lib/state/preferences.svelte';
 	import {
 		calcStoneAddonIdr,
@@ -9,6 +10,7 @@
 		type EngravingBrief,
 		type EngravingFill,
 		type PackagingType,
+		type PriceEstimateResponse,
 		type StoneMaterial,
 		type StoneShape
 	} from '$lib/types/api';
@@ -49,6 +51,10 @@
 	let stoneStageRef = $state<{ captureSnapshot: () => string | null } | null>(null);
 	let summaryDialog: HTMLDialogElement | undefined = $state();
 	let capturedSnapshot = $state<string | null>(null);
+	let serverEstimate = $state<PriceEstimateResponse | null>(null);
+	let estimateStatus = $state<'idle' | 'loading' | 'verified' | 'local' | 'error'>('idle');
+	let estimateError = $state('');
+	let estimateAbort: AbortController | null = null;
 	let draftLoaded = false;
 
 	let isEn = $derived(preferences.lang === 'en');
@@ -212,6 +218,37 @@
 	function openSummary() {
 		capturedSnapshot = stoneStageRef?.captureSnapshot() ?? null;
 		summaryDialog?.showModal();
+
+		estimateAbort?.abort();
+		estimateAbort = new AbortController();
+		serverEstimate = null;
+		estimateError = '';
+		estimateStatus = 'loading';
+
+		void fetchPricingEstimate(
+			{
+				template_id: ENGRAVING_TEMPLATE_ID,
+				qty: safeQty,
+				packaging_type: packagingType,
+				requires_wood_crating: true,
+				stone_shape: stoneShape,
+				engraving_fill: engravingFill
+			},
+			estimateAbort.signal
+		)
+			.then((res) => {
+				if (!res) {
+					estimateStatus = 'local';
+					return;
+				}
+				serverEstimate = res;
+				estimateStatus = 'verified';
+			})
+			.catch((err: unknown) => {
+				if (err instanceof DOMException && err.name === 'AbortError') return;
+				estimateError = err instanceof Error ? err.message : '';
+				estimateStatus = 'error';
+			});
 	}
 
 	$effect(() => {
@@ -570,6 +607,7 @@
 
 		return () => {
 			disposed = true;
+			estimateAbort?.abort();
 			syncKonvaFn = null;
 			if (uploadedRasterUrl) {
 				URL.revokeObjectURL(uploadedRasterUrl);
@@ -1016,7 +1054,34 @@
 			</div>
 			<div>
 				<div class="text-ink-muted">{isEn ? 'Total estimate' : 'Estimasi total'}</div>
-				<div class="font-semibold text-ink tabular-nums">{formatIdr(totalIdr)}</div>
+				<div class="font-semibold text-ink tabular-nums">
+					{formatIdr(serverEstimate ? serverEstimate.total_idr : totalIdr)}
+				</div>
+				{#if estimateStatus === 'loading'}
+					<div class="mt-0.5 text-sm text-ink-muted">
+						{isEn ? 'Verifying price with server...' : 'Memverifikasi harga ke server...'}
+					</div>
+				{:else if estimateStatus === 'verified' && serverEstimate}
+					<div class="mt-0.5 text-sm text-ok tabular-nums">
+						{isEn
+							? `Server verified · SLA ${serverEstimate.estimated_sla_days} days`
+							: `Terverifikasi server · SLA ${serverEstimate.estimated_sla_days} hari`}
+					</div>
+				{:else if estimateStatus === 'error'}
+					<div class="mt-0.5 text-sm text-ink-muted">
+						{estimateError
+							? isEn
+								? `Using local estimate (${estimateError})`
+								: `Memakai estimasi lokal (${estimateError})`
+							: isEn
+								? 'Using local estimate (server unreachable)'
+								: 'Memakai estimasi lokal (server belum terjangkau)'}
+					</div>
+				{:else if estimateStatus === 'local'}
+					<div class="mt-0.5 text-sm text-ink-muted">
+						{isEn ? 'Local estimate (API URL not set)' : 'Estimasi lokal (URL API belum diatur)'}
+					</div>
+				{/if}
 			</div>
 		</div>
 
