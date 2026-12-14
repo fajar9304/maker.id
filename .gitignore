@@ -12,6 +12,19 @@ node_modules/
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+secrets/
+credentials*.json
+*service-account*.json
+*.dump
+*.sql.bak
+*.sqlite
+*.sqlite3
+*.db
 
 # Logs & OS
 *.log
