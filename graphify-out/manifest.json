@@ -1,0 +1,52 @@
+{
+  "docs/DATABASE_SCHEMA.sql": {
+    "mtime": 1796792294.5397892,
+    "ast_hash": "506a3df9a266df5365e0c282ef8e0d97",
+    "semantic_hash": "506a3df9a266df5365e0c282ef8e0d97"
+  },
+  ".agents/skills/graph-context-ops/SKILL.md": {
+    "mtime": 1796792345.496187,
+    "ast_hash": "83f37045e5e59ff59ac3bde72ced2124",
+    "semantic_hash": "83f37045e5e59ff59ac3bde72ced2124"
+  },
+  ".agents/skills/ponytail/SKILL.md": {
+    "mtime": 1796792342.7230272,
+    "ast_hash": "0b827eecc9c2ddd7801153b2b53ffce4",
+    "semantic_hash": "0b827eecc9c2ddd7801153b2b53ffce4"
+  },
+  ".agents/skills/rust-zero-mistake/SKILL.md": {
+    "mtime": 1796792343.8599222,
+    "ast_hash": "100bf194be2e90e965516313ee4a223c",
+    "semantic_hash": "100bf194be2e90e965516313ee4a223c"
+  },
+  ".agents/skills/svelte-studio-lean/SKILL.md": {
+    "mtime": 1796792344.7469375,
+    "ast_hash": "4eb973e23cdd7e2dfc96faa64e6dbdf9",
+    "semantic_hash": "4eb973e23cdd7e2dfc96faa64e6dbdf9"
+  },
+  "AGENTS.md": {
+    "mtime": 1796792341.1930907,
+    "ast_hash": "335c272a4c170aca723f860dc2b42163",
+    "semantic_hash": "335c272a4c170aca723f860dc2b42163"
+  },
+  "PRD.md": {
+    "mtime": 1796792017.8975325,
+    "ast_hash": "ac4a171cb9a642b59319750810312f26",
+    "semantic_hash": "ac4a171cb9a642b59319750810312f26"
+  },
+  "docs/AGENT_SOP.md": {
+    "mtime": 1796792341.8819535,
+    "ast_hash": "1300ef0cc9f0a3d37f87c83236e5428e",
+    "semantic_hash": "1300ef0cc9f0a3d37f87c83236e5428e"
+  },
+  "docs/API_CONTRACT.md": {
+    "mtime": 1796792293.858935,
+    "ast_hash": "7c5a946e9d51d6d7418d9710f5e70b61",
+    "semantic_hash": "7c5a946e9d51d6d7418d9710f5e70b61"
+  },
+  "docs/ARCHITECTURE.md": {
+    "mtime": 1796792293.2816303,
+    "ast_hash": "0fdcbd7b4e02c747b811177ce25994ac",
+    "semantic_hash": "0fdcbd7b4e02c747b811177ce25994ac"
+  }
+}

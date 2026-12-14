@@ -1,0 +1,10 @@
+[package]
+name = "maker-db"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+maker-domain = { path = "../domain" }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }

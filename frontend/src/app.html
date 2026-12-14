@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="id">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>maker.id | Knalpot Custom &amp; Studio Grafir Laser</title>
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link
+			rel="stylesheet"
+			href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+		/>
+		<script>
+			try {
+				const savedTheme = localStorage.getItem('maker_theme');
+				if (savedTheme === 'dark') {
+					document.documentElement.dataset.theme = 'dark';
+				}
+				const savedLang = localStorage.getItem('maker_lang');
+				if (savedLang === 'en' || savedLang === 'id') {
+					document.documentElement.lang = savedLang;
+				}
+			} catch {}
+		</script>
+		%sveltekit.head%
+	</head>
+	<body
+		class="min-h-screen bg-canvas text-ink antialiased transition-[background-color,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] selection:bg-accent-soft selection:text-ink"
+	>
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

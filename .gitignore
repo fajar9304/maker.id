@@ -1,0 +1,23 @@
+# Build & Dependencies
+/backend/target/
+**/target/
+/frontend/node_modules/
+/frontend/.svelte-kit/
+/frontend/.vercel/
+/frontend/build/
+.vercel/
+node_modules/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+
+# Graphify ephemeral / scratch cache
+graphify-out/.graphify_*
+graphify-out/cost.json
