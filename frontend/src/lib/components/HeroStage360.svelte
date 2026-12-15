@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type * as ThreeNS from 'three';
+	import { buildModularExhaust, HERO_SHOWCASE_EXHAUST_PARTS } from '$lib/three/exhaustModel';
 
 	type HeroModel = 'stone' | 'exhaust';
 	type ThemeMode = 'light' | 'dark';
@@ -367,356 +368,6 @@
 		return group;
 	}
 
-	function createBrushedMetalMaps(
-		THREE: typeof ThreeNS,
-		metalImg: HTMLImageElement | null,
-		maxAnisotropy: number
-	): {
-		map: ThreeNS.CanvasTexture;
-		roughnessMap: ThreeNS.CanvasTexture;
-		bumpMap: ThreeNS.CanvasTexture;
-	} {
-		const size = 1024;
-
-		const albedoCanvas = document.createElement('canvas');
-		albedoCanvas.width = size;
-		albedoCanvas.height = size;
-		const aCtx = albedoCanvas.getContext('2d');
-
-		const roughCanvas = document.createElement('canvas');
-		roughCanvas.width = size;
-		roughCanvas.height = size;
-		const rCtx = roughCanvas.getContext('2d');
-
-		const bumpCanvas = document.createElement('canvas');
-		bumpCanvas.width = size;
-		bumpCanvas.height = size;
-		const bCtx = bumpCanvas.getContext('2d');
-
-		if (aCtx && rCtx && bCtx) {
-			aCtx.fillStyle = '#c8ccd0';
-			aCtx.fillRect(0, 0, size, size);
-
-			if (metalImg) {
-				aCtx.drawImage(metalImg, 0, 0, size, size);
-			}
-
-			// Subtle realistic heat-affected titanium/stainless tint bands near weld seams
-			const heatPositions = [0.22, 0.36, 0.5, 0.84];
-			for (const vPos of heatPositions) {
-				const py = (1 - vPos) * size;
-				const heatGrad = aCtx.createLinearGradient(0, py - 38, 0, py + 38);
-				heatGrad.addColorStop(0, 'rgba(165, 128, 92, 0)');
-				heatGrad.addColorStop(0.3, 'rgba(176, 132, 86, 0.18)');
-				heatGrad.addColorStop(0.5, 'rgba(104, 124, 178, 0.2)');
-				heatGrad.addColorStop(0.7, 'rgba(138, 108, 152, 0.14)');
-				heatGrad.addColorStop(1, 'rgba(165, 128, 92, 0)');
-				aCtx.fillStyle = heatGrad;
-				aCtx.fillRect(0, py - 38, size, 76);
-			}
-
-			// Subtle horizontal laser-etched maker.id mark aligned along the silencer barrel
-			aCtx.save();
-			aCtx.translate(size * 0.5, size * 0.32);
-			aCtx.rotate(Math.PI / 2);
-			aCtx.fillStyle = 'rgba(26, 28, 32, 0.5)';
-			aCtx.textAlign = 'center';
-			aCtx.textBaseline = 'middle';
-			aCtx.font = '700 32px "Plus Jakarta Sans", Inter, system-ui, sans-serif';
-			aCtx.fillText('maker.id', 0, 0);
-			aCtx.restore();
-
-			// Brushed metal roughness (~0.24 - 0.34)
-			rCtx.fillStyle = 'rgb(72, 72, 72)';
-			rCtx.fillRect(0, 0, size, size);
-			if (metalImg) {
-				rCtx.globalAlpha = 0.25;
-				rCtx.drawImage(metalImg, 0, 0, size, size);
-				rCtx.globalAlpha = 1;
-			}
-
-			bCtx.fillStyle = 'rgb(128, 128, 128)';
-			bCtx.fillRect(0, 0, size, size);
-			if (metalImg) {
-				bCtx.globalAlpha = 0.35;
-				bCtx.drawImage(metalImg, 0, 0, size, size);
-				bCtx.globalAlpha = 1;
-			}
-		}
-
-		const map = new THREE.CanvasTexture(albedoCanvas);
-		map.colorSpace = THREE.SRGBColorSpace;
-		map.wrapS = THREE.RepeatWrapping;
-		map.wrapT = THREE.ClampToEdgeWrapping;
-		map.anisotropy = maxAnisotropy;
-
-		const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-		roughnessMap.wrapS = THREE.RepeatWrapping;
-		roughnessMap.wrapT = THREE.ClampToEdgeWrapping;
-		roughnessMap.anisotropy = maxAnisotropy;
-
-		const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-		bumpMap.wrapS = THREE.RepeatWrapping;
-		bumpMap.wrapT = THREE.ClampToEdgeWrapping;
-		bumpMap.anisotropy = maxAnisotropy;
-
-		return { map, roughnessMap, bumpMap };
-	}
-
-	function createWeldBeadTextures(THREE: typeof ThreeNS): {
-		map: ThreeNS.CanvasTexture;
-		bumpMap: ThreeNS.CanvasTexture;
-	} {
-		const width = 1024;
-		const height = 128;
-
-		const colorCanvas = document.createElement('canvas');
-		colorCanvas.width = width;
-		colorCanvas.height = height;
-		const cCtx = colorCanvas.getContext('2d');
-
-		const bumpCanvas = document.createElement('canvas');
-		bumpCanvas.width = width;
-		bumpCanvas.height = height;
-		const bCtx = bumpCanvas.getContext('2d');
-
-		if (cCtx && bCtx) {
-			const grad = cCtx.createLinearGradient(0, 0, width, 0);
-			grad.addColorStop(0, '#bda483');
-			grad.addColorStop(0.28, '#8d9bb8');
-			grad.addColorStop(0.54, '#b8926d');
-			grad.addColorStop(0.8, '#8598b5');
-			grad.addColorStop(1, '#bda483');
-			cCtx.fillStyle = grad;
-			cCtx.fillRect(0, 0, width, height);
-
-			bCtx.fillStyle = 'rgb(96, 96, 96)';
-			bCtx.fillRect(0, 0, width, height);
-
-			// Stacked-dimes TIG ripple pattern along weld ring
-			const ripples = 64;
-			for (let i = 0; i < ripples; i++) {
-				const cx = (i / ripples) * width;
-				const rGrad = bCtx.createRadialGradient(cx, 64, 4, cx, 64, 26);
-				rGrad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
-				rGrad.addColorStop(0.6, 'rgba(180, 180, 180, 0.45)');
-				rGrad.addColorStop(1, 'rgba(70, 70, 70, 0)');
-				bCtx.fillStyle = rGrad;
-				bCtx.beginPath();
-				bCtx.arc(cx, 64, 26, 0, Math.PI * 2);
-				bCtx.fill();
-
-				cCtx.strokeStyle = 'rgba(54, 42, 32, 0.25)';
-				cCtx.lineWidth = 2;
-				cCtx.beginPath();
-				cCtx.arc(cx, 64, 18, -Math.PI * 0.45, Math.PI * 0.45);
-				cCtx.stroke();
-			}
-		}
-
-		const map = new THREE.CanvasTexture(colorCanvas);
-		map.colorSpace = THREE.SRGBColorSpace;
-		map.wrapS = THREE.RepeatWrapping;
-		map.wrapT = THREE.RepeatWrapping;
-
-		const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-		bumpMap.wrapS = THREE.RepeatWrapping;
-		bumpMap.wrapT = THREE.RepeatWrapping;
-
-		return { map, bumpMap };
-	}
-
-	function createPerforatedBaffleTexture(THREE: typeof ThreeNS): ThreeNS.CanvasTexture {
-		const size = 256;
-		const canvas = document.createElement('canvas');
-		canvas.width = size;
-		canvas.height = size;
-		const ctx = canvas.getContext('2d');
-		if (ctx) {
-			ctx.fillStyle = '#4f545c';
-			ctx.fillRect(0, 0, size, size);
-			ctx.fillStyle = '#111215';
-			const step = 24;
-			for (let y = 12; y < size; y += step) {
-				const offset = (Math.floor(y / step) % 2) * (step / 2);
-				for (let x = 12; x < size; x += step) {
-					ctx.beginPath();
-					ctx.arc((x + offset) % size, y, 5.5, 0, Math.PI * 2);
-					ctx.fill();
-				}
-			}
-		}
-		const tex = new THREE.CanvasTexture(canvas);
-		tex.colorSpace = THREE.SRGBColorSpace;
-		tex.wrapS = THREE.RepeatWrapping;
-		tex.wrapT = THREE.RepeatWrapping;
-		tex.repeat.set(3, 4);
-		return tex;
-	}
-
-	function buildCustomExhaust(
-		THREE: typeof ThreeNS,
-		metalMaps: {
-			map: ThreeNS.CanvasTexture;
-			roughnessMap: ThreeNS.CanvasTexture;
-			bumpMap: ThreeNS.CanvasTexture;
-		},
-		weldMaps: {
-			map: ThreeNS.CanvasTexture;
-			bumpMap: ThreeNS.CanvasTexture;
-		},
-		baffleMap: ThreeNS.CanvasTexture
-	): ThreeNS.Group {
-		const root = new THREE.Group();
-		const assembly = new THREE.Group();
-
-		// Lathe profile along Y, later rotated so exhaust runs along X (inlet left -> outlet right)
-		const profile = [
-			new THREE.Vector2(0.185, -1.36),
-			new THREE.Vector2(0.205, -1.36),
-			new THREE.Vector2(0.205, -1.06),
-			new THREE.Vector2(0.27, -0.76),
-			new THREE.Vector2(0.35, -0.44),
-			new THREE.Vector2(0.415, -0.1),
-			new THREE.Vector2(0.455, 0.88),
-			new THREE.Vector2(0.455, 1.06),
-			new THREE.Vector2(0.41, 1.24),
-			new THREE.Vector2(0.345, 1.33),
-			new THREE.Vector2(0.31, 1.33),
-			new THREE.Vector2(0.285, 1.18)
-		];
-
-		const shellGeo = new THREE.LatheGeometry(profile, 64);
-		shellGeo.rotateZ(-Math.PI / 2);
-
-		const shellMat = new THREE.MeshStandardMaterial({
-			map: metalMaps.map,
-			roughnessMap: metalMaps.roughnessMap,
-			bumpMap: metalMaps.bumpMap,
-			bumpScale: 0.008,
-			roughness: 0.85,
-			metalness: 0.92
-		});
-
-		const shellMesh = new THREE.Mesh(shellGeo, shellMat);
-		assembly.add(shellMesh);
-
-		// Inner dark exhaust chamber & perforated dB-killer baffle visible when inspecting outlet
-		const innerChamberGeo = new THREE.CylinderGeometry(0.285, 0.25, 0.95, 48, 1, true);
-		innerChamberGeo.rotateZ(-Math.PI / 2);
-		const innerChamberMat = new THREE.MeshStandardMaterial({
-			color: 0x151619,
-			roughness: 0.9,
-			metalness: 0.25,
-			side: THREE.DoubleSide
-		});
-		const innerChamber = new THREE.Mesh(innerChamberGeo, innerChamberMat);
-		innerChamber.position.x = 0.86;
-		assembly.add(innerChamber);
-
-		const baffleGeo = new THREE.CylinderGeometry(0.165, 0.165, 0.88, 36, 1, true);
-		baffleGeo.rotateZ(-Math.PI / 2);
-		const baffleMat = new THREE.MeshStandardMaterial({
-			map: baffleMap,
-			roughness: 0.52,
-			metalness: 0.78,
-			side: THREE.DoubleSide
-		});
-		const baffleMesh = new THREE.Mesh(baffleGeo, baffleMat);
-		baffleMesh.position.x = 0.88;
-		assembly.add(baffleMesh);
-
-		const corePlugGeo = new THREE.CircleGeometry(0.25, 32);
-		corePlugGeo.rotateY(Math.PI / 2);
-		const corePlug = new THREE.Mesh(corePlugGeo, innerChamberMat);
-		corePlug.position.x = 0.39;
-		assembly.add(corePlug);
-
-		// Sculpted TIG weld bead rings at conical pie-cut seams & end-cap
-		const weldMat = new THREE.MeshStandardMaterial({
-			map: weldMaps.map,
-			bumpMap: weldMaps.bumpMap,
-			bumpScale: 0.018,
-			roughness: 0.24,
-			metalness: 0.9
-		});
-
-		const weldJoints = [
-			{ x: -1.06, r: 0.208, tube: 0.018, tilt: 0.03 },
-			{ x: -0.76, r: 0.273, tube: 0.02, tilt: -0.04 },
-			{ x: -0.44, r: 0.353, tube: 0.021, tilt: 0.04 },
-			{ x: -0.1, r: 0.418, tube: 0.022, tilt: -0.03 },
-			{ x: 1.06, r: 0.457, tube: 0.022, tilt: 0 }
-		];
-
-		for (const joint of weldJoints) {
-			const weldGeo = new THREE.TorusGeometry(joint.r, joint.tube, 20, 64);
-			weldGeo.rotateY(Math.PI / 2);
-			const weldMesh = new THREE.Mesh(weldGeo, weldMat);
-			weldMesh.position.x = joint.x;
-			weldMesh.rotation.z = joint.tilt;
-			assembly.add(weldMesh);
-		}
-
-		// Laser-cut mounting bracket tabs with bolt holes
-		const createBracket = (w: number, h: number, holeR: number) => {
-			const shape = new THREE.Shape();
-			shape.moveTo(-w * 0.5, 0);
-			shape.lineTo(w * 0.5, 0);
-			shape.lineTo(w * 0.34, h);
-			shape.quadraticCurveTo(0, h + w * 0.22, -w * 0.34, h);
-			shape.closePath();
-
-			const hole = new THREE.Path();
-			hole.absarc(0, h * 0.62, holeR, 0, Math.PI * 2, true);
-			shape.holes.push(hole);
-
-			const geo = new THREE.ExtrudeGeometry(shape, {
-				depth: 0.032,
-				bevelEnabled: true,
-				bevelThickness: 0.006,
-				bevelSize: 0.006,
-				bevelSegments: 2
-			});
-			geo.translate(0, 0, -0.016);
-			return geo;
-		};
-
-		const bracketMat = new THREE.MeshStandardMaterial({
-			color: 0xc2c6cc,
-			roughness: 0.28,
-			metalness: 0.92
-		});
-
-		const mainBracket = new THREE.Mesh(createBracket(0.24, 0.24, 0.052), bracketMat);
-		mainBracket.position.set(0.32, 0.41, 0);
-		assembly.add(mainBracket);
-
-		const frontBracket = new THREE.Mesh(createBracket(0.15, 0.16, 0.036), bracketMat);
-		frontBracket.position.set(-0.62, 0.28, 0);
-		assembly.add(frontBracket);
-
-		// Inlet spring retention loops
-		const hookGeo = new THREE.TorusGeometry(0.038, 0.009, 12, 24);
-		for (const angle of [Math.PI * 0.5, -Math.PI * 0.5]) {
-			const hook = new THREE.Mesh(hookGeo, bracketMat);
-			hook.position.set(-1.14, Math.sin(angle) * 0.215, Math.cos(angle) * 0.215);
-			assembly.add(hook);
-		}
-
-		// Slight athletic studio rake matching motorcycle slip-on posture
-		assembly.rotation.z = 0.12;
-
-		// Auto-center assembly on pivot
-		const box = new THREE.Box3().setFromObject(assembly);
-		const center = new THREE.Vector3();
-		box.getCenter(center);
-		assembly.position.sub(center);
-
-		root.add(assembly);
-		return root;
-	}
-
 	function disposeObject(root: ThreeNS.Object3D) {
 		root.traverse((obj) => {
 			if ('geometry' in obj && obj.geometry && typeof obj.geometry === 'object' && 'dispose' in obj.geometry) {
@@ -909,15 +560,21 @@
 
 				const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 				const stoneMaps = createRiverStonePbrMaps(THREE, stoneImg, maxAnisotropy);
-				const metalMaps = createBrushedMetalMaps(THREE, metalImg, maxAnisotropy);
-				const weldMaps = createWeldBeadTextures(THREE);
-				const baffleMap = createPerforatedBaffleTexture(THREE);
 
 				const pivotGroup = new THREE.Group();
 				scene.add(pivotGroup);
 
 				const stoneGroup = buildOvalRiverStone(THREE, stoneMaps);
-				const exhaustGroup = buildCustomExhaust(THREE, metalMaps, weldMaps, baffleMap);
+				const exhaustGroup = buildModularExhaust(
+					THREE,
+					HERO_SHOWCASE_EXHAUST_PARTS,
+					true,
+					'MAKER.ID',
+					38,
+					metalImg,
+					maxAnisotropy,
+					3.55
+				);
 
 				pivotGroup.add(stoneGroup);
 				pivotGroup.add(exhaustGroup);
@@ -1023,10 +680,10 @@
 					exhaustGroup.scale.setScalar(Math.max(0.001, exhaustScale));
 
 					// Ground shadow scales subtly to active product
-					const shadowScaleX = 0.88 * stoneScale + 1.05 * exhaustScale;
-					const shadowScaleZ = 0.78 * stoneScale + 0.56 * exhaustScale;
+					const shadowScaleX = 0.88 * stoneScale + 1.18 * exhaustScale;
+					const shadowScaleZ = 0.78 * stoneScale + 0.58 * exhaustScale;
 					shadowPlane.scale.set(shadowScaleX, shadowScaleZ, 1);
-					shadowPlane.position.y = -0.58 * stoneScale + -0.76 * exhaustScale;
+					shadowPlane.position.y = -0.58 * stoneScale + -0.84 * exhaustScale;
 					shadowMat.opacity = Math.max(0.25, 1 - Math.max(0, -currentPitch) * 0.9);
 
 					renderer.render(scene, camera);
