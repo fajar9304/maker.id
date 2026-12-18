@@ -314,13 +314,106 @@
 	let activeTab = $state<'sound' | 'parts' | 'specs'>('sound');
 	let draftSavedAt = $state('');
 
-	// Twist-throttle & real-time engine synthesizer state
+	// Twist-throttle, analog needle gauge & real-time engine synthesizer state
+	const GAUGE_MAX_RPM = 11_000;
+	const GAUGE_CX = 130;
+	const GAUGE_CY = 122;
+	const GAUGE_START_DEG = -132;
+	const GAUGE_SWEEP_DEG = 264;
+
+	interface GaugeTick {
+		deg: number;
+		rpm: number;
+		x1: number;
+		y1: number;
+		x2: number;
+		y2: number;
+		isMajor: boolean;
+		isRedZone: boolean;
+		isWarnZone: boolean;
+		label?: string;
+		lx?: number;
+		ly?: number;
+	}
+
+	function polarToCartesian(cx: number, cy: number, r: number, deg: number): { x: number; y: number } {
+		const rad = (deg * Math.PI) / 180;
+		return {
+			x: cx + r * Math.sin(rad),
+			y: cy - r * Math.cos(rad)
+		};
+	}
+
+	function describeGaugeArc(
+		cx: number,
+		cy: number,
+		r: number,
+		startDeg: number,
+		endDeg: number
+	): string {
+		const clampedEnd = Math.max(startDeg + 0.6, Math.min(GAUGE_START_DEG + GAUGE_SWEEP_DEG, endDeg));
+		const start = polarToCartesian(cx, cy, r, startDeg);
+		const end = polarToCartesian(cx, cy, r, clampedEnd);
+		const largeArc = clampedEnd - startDeg > 180 ? 1 : 0;
+		return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+	}
+
+	function rpmToGaugeDeg(rpmValue: number): number {
+		const clamped = Math.max(0, Math.min(GAUGE_MAX_RPM, rpmValue));
+		return GAUGE_START_DEG + (clamped / GAUGE_MAX_RPM) * GAUGE_SWEEP_DEG;
+	}
+
+	const gaugeTicks: GaugeTick[] = Array.from({ length: 45 }, (_, idx) => {
+		const ratio = idx / 44;
+		const deg = GAUGE_START_DEG + ratio * GAUGE_SWEEP_DEG;
+		const rpm = Math.round(ratio * GAUGE_MAX_RPM);
+		const isMajor = idx % 4 === 0;
+		const isHalf = idx % 2 === 0 && !isMajor;
+		const innerR = isMajor ? 73 : isHalf ? 78 : 81;
+		const outerR = 86;
+		const p1 = polarToCartesian(GAUGE_CX, GAUGE_CY, innerR, deg);
+		const p2 = polarToCartesian(GAUGE_CX, GAUGE_CY, outerR, deg);
+		const lblPos = isMajor ? polarToCartesian(GAUGE_CX, GAUGE_CY, 60, deg) : undefined;
+		return {
+			deg,
+			rpm,
+			x1: p1.x,
+			y1: p1.y,
+			x2: p2.x,
+			y2: p2.y,
+			isMajor,
+			isRedZone: rpm >= 9000,
+			isWarnZone: rpm >= 7500 && rpm < 9000,
+			label: isMajor ? String(idx / 4) : undefined,
+			lx: lblPos?.x,
+			ly: lblPos?.y
+		};
+	});
+
+	const gaugeBgArcPath = describeGaugeArc(GAUGE_CX, GAUGE_CY, 91, GAUGE_START_DEG, 132);
+	const gaugeRedlineArcPath = describeGaugeArc(
+		GAUGE_CX,
+		GAUGE_CY,
+		91,
+		rpmToGaugeDeg(9000),
+		132
+	);
+	const gaugeThrottleBgPath = describeGaugeArc(GAUGE_CX, GAUGE_CY, 98, GAUGE_START_DEG, 132);
+
 	let synth: MotorcycleExhaustSynth | null = null;
 	let throttleTrackEl: HTMLDivElement | undefined = $state();
+	let dialSvgEl: SVGSVGElement | undefined = $state();
 	let isPullingThrottle = $state(false);
 	let activeThrottlePointer: number | null = null;
+	let dragOriginY = 0;
+	let dragBasePull = 0;
+	let activeDialPointer: number | null = null;
 	let gripPull = $state(0);
 	let springRaf = 0;
+	let sweepRaf = 0;
+	let sweepOverrideRpm = $state<number | null>(null);
+	let peakHoldRpm = $state(0);
+	let peakHoldUntil = 0;
 	let telemetry = $state<ExhaustTelemetry>({
 		running: false,
 		rpm: 0,
@@ -331,6 +424,40 @@
 		liveDb: 0,
 		isLimiter: false,
 		isOverrun: false
+	});
+
+	let displayRpm = $derived(
+		sweepOverrideRpm !== null ? sweepOverrideRpm : telemetry.running ? telemetry.rpm : 0
+	);
+	let needleAngleDeg = $derived(rpmToGaugeDeg(displayRpm));
+	let activeRpmArcPath = $derived(
+		displayRpm > 80 ? describeGaugeArc(GAUGE_CX, GAUGE_CY, 91, GAUGE_START_DEG, needleAngleDeg) : ''
+	);
+	let throttleDemand = $derived(Math.max(gripPull, telemetry.throttle));
+	let activeThrottleArcPath = $derived(
+		throttleDemand > 0.015
+			? describeGaugeArc(
+					GAUGE_CX,
+					GAUGE_CY,
+					98,
+					GAUGE_START_DEG,
+					GAUGE_START_DEG + throttleDemand * GAUGE_SWEEP_DEG
+				)
+			: ''
+	);
+	let peakMarkerPos = $derived(
+		peakHoldRpm > 2000
+			? polarToCartesian(GAUGE_CX, GAUGE_CY, 91, rpmToGaugeDeg(peakHoldRpm))
+			: null
+	);
+	let simulatedKmh = $derived.by(() => {
+		if (!telemetry.running || displayRpm < 1820) return 0;
+		const topSpeed = engineCc >= 240 ? 174 : engineCc >= 150 ? 136 : 114;
+		const engageRatio = Math.max(
+			0,
+			Math.min(1, (displayRpm - 1820) / Math.max(1, telemetry.redlineRpm - 1820))
+		);
+		return Math.round(Math.pow(engageRatio, 0.88) * topSpeed);
 	});
 
 	// Production ticket handoff modal state
@@ -583,39 +710,125 @@
 				{ parts, dbKiller, engineCc, material },
 				(nextTelemetry) => {
 					telemetry = nextTelemetry;
+					if (!nextTelemetry.running) {
+						peakHoldRpm = 0;
+						return;
+					}
+					const now = performance.now();
+					if (nextTelemetry.rpm >= peakHoldRpm) {
+						peakHoldRpm = nextTelemetry.rpm;
+						peakHoldUntil = now + 1700;
+					} else if (now > peakHoldUntil) {
+						peakHoldRpm = Math.max(
+							nextTelemetry.rpm,
+							Math.round(peakHoldRpm - (peakHoldRpm - nextTelemetry.rpm) * 0.08)
+						);
+					}
 				}
 			);
 		}
 		return synth;
 	}
 
+	function runStartupSweep() {
+		if (typeof window === 'undefined') return;
+		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		cancelAnimationFrame(sweepRaf);
+		const startedAt = performance.now();
+		const durationMs = 540;
+
+		const frame = (now: number) => {
+			const elapsed = now - startedAt;
+			if (elapsed >= durationMs) {
+				sweepOverrideRpm = null;
+				return;
+			}
+			const t = elapsed / durationMs;
+			if (t < 0.48) {
+				const up = 1 - Math.pow(1 - t / 0.48, 2.4);
+				sweepOverrideRpm = Math.round(up * GAUGE_MAX_RPM);
+			} else {
+				const down = (t - 0.48) / 0.52;
+				const target = telemetry.running ? telemetry.rpm : 1550;
+				const eased = 1 - Math.pow(1 - down, 2.1);
+				sweepOverrideRpm = Math.round(GAUGE_MAX_RPM - (GAUGE_MAX_RPM - target) * eased);
+			}
+			sweepRaf = requestAnimationFrame(frame);
+		};
+		sweepRaf = requestAnimationFrame(frame);
+	}
+
+	function startEngineWithSweep(engine: MotorcycleExhaustSynth) {
+		const wasRunning = engine.isRunning();
+		engine.start();
+		if (!wasRunning) {
+			runStartupSweep();
+		}
+	}
+
 	function toggleEngineIgnition() {
 		const engine = ensureSynth();
 		if (engine.isRunning()) {
 			cancelAnimationFrame(springRaf);
+			cancelAnimationFrame(sweepRaf);
+			sweepOverrideRpm = null;
 			gripPull = 0;
+			peakHoldRpm = 0;
 			engine.stop();
 		} else {
-			engine.start();
+			startEngineWithSweep(engine);
 		}
 	}
 
 	function triggerQuickBlip() {
 		const engine = ensureSynth();
-		engine.blip(0.82);
+		const wasRunning = engine.isRunning();
+		engine.blip(0.84);
+		if (!wasRunning) {
+			sweepOverrideRpm = null;
+		}
 		cancelAnimationFrame(springRaf);
-		gripPull = 0.78;
+		gripPull = 0.82;
 		springReturnGrip();
 	}
 
-	function updatePullFromClientX(clientX: number) {
+	function applyThrottleRatio(ratio: number) {
+		const clamped = Math.max(0, Math.min(1, ratio));
+		cancelAnimationFrame(sweepRaf);
+		sweepOverrideRpm = null;
+		gripPull = clamped;
+		ensureSynth().setThrottle(clamped);
+	}
+
+	function updatePullFromHandlebar(clientX: number, clientY: number, isInitialDown = false) {
 		if (!throttleTrackEl) return;
 		const rect = throttleTrackEl.getBoundingClientRect();
-		const pad = 28;
-		const usable = Math.max(40, rect.width - pad * 2);
-		const ratio = Math.max(0, Math.min(1, (clientX - (rect.left + pad)) / usable));
-		gripPull = ratio;
-		ensureSynth().setThrottle(ratio);
+		const pad = 34;
+		const usableW = Math.max(48, rect.width - pad - 18);
+		const horizRatio = Math.max(0, Math.min(1, (clientX - (rect.left + pad)) / usableW));
+		if (isInitialDown) {
+			dragOriginY = clientY;
+			dragBasePull = horizRatio;
+			applyThrottleRatio(horizRatio);
+			return;
+		}
+		// Allow twisting downward (like pulling a real motorcycle grip toward the wrist) OR dragging right
+		const twistDownDelta = (clientY - dragOriginY) / 105;
+		const combined = Math.max(horizRatio, dragBasePull + twistDownDelta);
+		applyThrottleRatio(combined);
+	}
+
+	function updatePullFromDial(clientX: number, clientY: number) {
+		if (!dialSvgEl) return;
+		const rect = dialSvgEl.getBoundingClientRect();
+		const cx = rect.left + rect.width * 0.5;
+		const cy = rect.top + rect.height * (GAUGE_CY / 226);
+		const dx = clientX - cx;
+		const dy = clientY - cy;
+		// Polar angle where 0 deg is 12 o'clock, negative is left, positive is right
+		const angleDeg = (Math.atan2(dx, -dy) * 180) / Math.PI;
+		const ratio = (angleDeg - GAUGE_START_DEG) / GAUGE_SWEEP_DEG;
+		applyThrottleRatio(ratio);
 	}
 
 	function springReturnGrip() {
@@ -638,12 +851,12 @@
 		activeThrottlePointer = e.pointerId;
 		isPullingThrottle = true;
 		throttleTrackEl?.setPointerCapture(e.pointerId);
-		updatePullFromClientX(e.clientX);
+		updatePullFromHandlebar(e.clientX, e.clientY, true);
 	}
 
 	function onThrottlePointerMove(e: PointerEvent) {
 		if (!isPullingThrottle || activeThrottlePointer !== e.pointerId) return;
-		updatePullFromClientX(e.clientX);
+		updatePullFromHandlebar(e.clientX, e.clientY, false);
 	}
 
 	function onThrottlePointerUp(e: PointerEvent) {
@@ -652,6 +865,31 @@
 			throttleTrackEl.releasePointerCapture(e.pointerId);
 		}
 		activeThrottlePointer = null;
+		isPullingThrottle = false;
+		synth?.setThrottle(0);
+		springReturnGrip();
+	}
+
+	function onDialPointerDown(e: PointerEvent) {
+		if (e.button !== 0 && e.pointerType === 'mouse') return;
+		cancelAnimationFrame(springRaf);
+		activeDialPointer = e.pointerId;
+		isPullingThrottle = true;
+		dialSvgEl?.setPointerCapture(e.pointerId);
+		updatePullFromDial(e.clientX, e.clientY);
+	}
+
+	function onDialPointerMove(e: PointerEvent) {
+		if (!isPullingThrottle || activeDialPointer !== e.pointerId) return;
+		updatePullFromDial(e.clientX, e.clientY);
+	}
+
+	function onDialPointerUp(e: PointerEvent) {
+		if (activeDialPointer !== e.pointerId) return;
+		if (dialSvgEl?.hasPointerCapture(e.pointerId)) {
+			dialSvgEl.releasePointerCapture(e.pointerId);
+		}
+		activeDialPointer = null;
 		isPullingThrottle = false;
 		synth?.setThrottle(0);
 		springReturnGrip();
@@ -899,6 +1137,7 @@
 		draftLoaded = true;
 		return () => {
 			cancelAnimationFrame(springRaf);
+			cancelAnimationFrame(sweepRaf);
 			estimateAbort?.abort();
 			synth?.stop();
 		};
@@ -1080,176 +1319,456 @@
 				</div>
 			</div>
 
-			<!-- Jet-Black Obsidian Twist-Throttle Cockpit + Live Acoustic DNA -->
+			<!-- Jet-Black Obsidian Analog Needle Speedometer Cluster + Handlebar Twist-Throttle Cockpit -->
 			<div class="space-y-4 rounded-2xl border border-obsidian-border bg-obsidian p-4 text-obsidian-ink sm:p-5">
 				{#if canSimulateSound}
-					<div class="flex flex-wrap items-center justify-between gap-3">
-						<div class="flex items-center gap-2.5">
-							<button
-								type="button"
-								aria-pressed={telemetry.running}
-								onclick={toggleEngineIgnition}
-								class="inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold transition-[background-color,border-color,color] duration-150 {telemetry.running
-									? 'border-accent bg-accent text-accent-ink'
-									: 'border-obsidian-border bg-obsidian-alt text-obsidian-ink hover:border-accent'}"
+					<div class="grid items-center gap-5 sm:grid-cols-12">
+						<!-- Left: Interactive Analog-Digital Needle Speedometer / Tachometer Dial -->
+						<div class="flex flex-col items-center sm:col-span-6">
+							<svg
+								bind:this={dialSvgEl}
+								viewBox="0 0 260 226"
+								role="img"
+								aria-label={isEn
+									? `Interactive analog tachometer needle at ${displayRpm} RPM and ${simulatedKmh} km/h`
+									: `Spedometer jarum interaktif pada ${displayRpm} RPM dan ${simulatedKmh} km/jam`}
+								onpointerdown={onDialPointerDown}
+								onpointermove={onDialPointerMove}
+								onpointerup={onDialPointerUp}
+								onpointercancel={onDialPointerUp}
+								class="w-full max-w-[272px] cursor-grab select-none touch-none {isPullingThrottle
+									? 'cursor-grabbing'
+									: ''}"
 							>
-								<span
-									aria-hidden="true"
-									class="h-2.5 w-2.5 rounded-full {telemetry.running
-										? 'bg-obsidian'
-										: 'bg-accent shadow-[0_0_8px_var(--color-accent)]'}"
-								></span>
-								<span>
-									{telemetry.running
-										? isEn
-											? 'Stop engine'
-											: 'Matikan mesin'
-										: isEn
-											? 'Start engine idle'
-											: 'Starter mesin'}
-								</span>
-							</button>
+								<defs>
+									<radialGradient id="dialFaceGrad" cx="50%" cy="46%" r="54%">
+										<stop offset="0%" stop-color="#1a211d" />
+										<stop offset="72%" stop-color="#0f1411" />
+										<stop offset="100%" stop-color="#0a0d0b" />
+									</radialGradient>
+									<filter id="needleGlow" x="-35%" y="-35%" width="170%" height="170%">
+										<feGaussianBlur stdDeviation="2.4" result="blur" />
+										<feMerge>
+											<feMergeNode in="blur" />
+											<feMergeNode in="SourceGraphic" />
+										</feMerge>
+									</filter>
+								</defs>
 
-							<button
-								type="button"
-								onclick={triggerQuickBlip}
-								class="cursor-pointer rounded-full border border-obsidian-border bg-obsidian-alt px-3.5 py-2 text-sm font-medium text-obsidian-ink transition-[border-color,color] duration-150 hover:border-accent hover:text-accent"
-							>
-								{isEn ? 'Quick blip' : 'Blayer cepat'}
-							</button>
-						</div>
+								<!-- Outer machined bezel & dark carbon dial face -->
+								<circle
+									cx={GAUGE_CX}
+									cy={GAUGE_CY}
+									r="108"
+									fill="url(#dialFaceGrad)"
+									stroke="#27302a"
+									stroke-width="2"
+								/>
+								<circle
+									cx={GAUGE_CX}
+									cy={GAUGE_CY}
+									r="103"
+									fill="none"
+									stroke="#18201b"
+									stroke-width="1"
+								/>
 
-						<div class="flex items-baseline gap-4 font-display text-sm tabular-nums">
-							<div>
-								<span class="text-obsidian-muted">RPM </span>
-								<span class="text-lg font-bold text-accent">
-									{telemetry.running ? telemetry.rpm.toLocaleString('id-ID') : '0'}
-								</span>
-							</div>
-							<div>
-								<span class="text-obsidian-muted">Gas </span>
-								<span class="font-bold text-obsidian-ink">
-									{Math.round(Math.max(gripPull, telemetry.throttle) * 100)}%
-								</span>
-							</div>
-							<div>
-								<span class="font-bold {telemetry.isLimiter ? 'text-danger' : 'text-obsidian-ink'}">
-									{telemetry.running ? `~${telemetry.liveDb} dBA` : `~${acoustics.cruiseDb} dBA`}
-								</span>
-							</div>
-						</div>
-					</div>
+								<!-- Outer thin throttle demand ring (instant wrist opening) -->
+								<path
+									d={gaugeThrottleBgPath}
+									fill="none"
+									stroke="#1b221e"
+									stroke-width="2.5"
+									stroke-linecap="round"
+								/>
+								{#if activeThrottleArcPath}
+									<path
+										d={activeThrottleArcPath}
+										fill="none"
+										stroke="#9ef01a"
+										stroke-opacity="0.55"
+										stroke-width="2.5"
+										stroke-linecap="round"
+									/>
+								{/if}
 
-					<!-- 20-segment live Electric Lime RPM tachometer strip -->
-					<div
-						aria-hidden="true"
-						class="grid grid-cols-20 gap-1"
-					>
-						{#each Array.from({ length: 20 }, (_, idx) => idx) as segIdx}
-							{@const threshold = (segIdx + 1) / 20}
-							{@const active = telemetry.running && Math.max(0.06, telemetry.rpmNormalized) >= threshold}
-							{@const isRedZone = segIdx >= 17}
-							{@const isMidZone = segIdx >= 13 && segIdx < 17}
-							<span
-								class="h-2 rounded-xs transition-[background-color,opacity] duration-100 {active
-									? isRedZone
-										? 'bg-danger'
-										: isMidZone
-											? 'bg-warn'
-											: 'bg-accent'
-									: 'bg-obsidian-alt'}"
-							></span>
-						{/each}
-					</div>
+								<!-- Main RPM powerband arc + Redline sector (9k-11k) -->
+								<path
+									d={gaugeBgArcPath}
+									fill="none"
+									stroke="#202823"
+									stroke-width="7"
+									stroke-linecap="round"
+								/>
+								<path
+									d={gaugeRedlineArcPath}
+									fill="none"
+									stroke="#ef4444"
+									stroke-opacity="0.34"
+									stroke-width="7"
+									stroke-linecap="round"
+								/>
+								{#if activeRpmArcPath}
+									<path
+										d={activeRpmArcPath}
+										fill="none"
+										stroke={telemetry.isLimiter || displayRpm >= 9000
+											? '#f87171'
+											: displayRpm >= 7600
+												? '#f59e0b'
+												: '#9ef01a'}
+										stroke-width="7"
+										stroke-linecap="round"
+										filter="url(#needleGlow)"
+									/>
+								{/if}
 
-					<!-- Tactile Twist-Throttle Handlebar Sleeve -->
-					<div>
-						<div
-							bind:this={throttleTrackEl}
-							role="slider"
-							tabindex="0"
-							aria-label={isEn
-								? 'Motorcycle twist throttle grip. Drag right and hold to rev engine, release to snap back to idle.'
-								: 'Selongsong gas motor. Tarik dan tahan ke kanan untuk buka gas, lepas untuk kembali langsam.'}
-							aria-valuemin={0}
-							aria-valuemax={100}
-							aria-valuenow={Math.round(gripPull * 100)}
-							aria-valuetext={`${Math.round(gripPull * 100)}% gas, ${telemetry.rpm} RPM`}
-							onpointerdown={onThrottlePointerDown}
-							onpointermove={onThrottlePointerMove}
-							onpointerup={onThrottlePointerUp}
-							onpointercancel={onThrottlePointerUp}
-							onkeydown={onThrottleKeyDown}
-							onkeyup={onThrottleKeyUp}
-							class="relative h-15 w-full cursor-grab overflow-hidden rounded-xl border border-obsidian-border bg-obsidian-alt select-none touch-none focus-visible:outline-2 focus-visible:outline-accent {isPullingThrottle
-								? 'cursor-grabbing border-accent'
-								: ''}"
-						>
-							<!-- Active Electric Lime throttle tension fill -->
-							<div
-								aria-hidden="true"
-								class="pointer-events-none absolute inset-y-0 left-0 bg-accent/20 transition-[opacity] duration-150"
-								style:width={`${Math.max(12, gripPull * 100)}%`}
-								style:opacity={gripPull > 0.01 || telemetry.running ? 1 : 0.35}
-							></div>
+								<!-- Peak-hold memory marker on the RPM arc -->
+								{#if peakMarkerPos}
+									<circle
+										cx={peakMarkerPos.x}
+										cy={peakMarkerPos.y}
+										r="3.6"
+										fill="#f4f6f2"
+										stroke="#9ef01a"
+										stroke-width="1.5"
+									/>
+								{/if}
 
-							<!-- Handlebar guide ticks -->
-							<div
-								aria-hidden="true"
-								class="pointer-events-none absolute inset-x-6 inset-y-0 flex items-center justify-between text-sm text-obsidian-muted tabular-nums"
-							>
-								<span>{isEn ? 'Idle' : 'Langsam'}</span>
-								<span class="hidden sm:inline">
-									{isPullingThrottle
-										? telemetry.isLimiter
-											? isEn
-												? 'Rev limiter cut!'
-												: 'Limiter puncak!'
-											: isEn
-												? 'Hold or release to hear decel burble'
-												: 'Tahan putaran atau lepas untuk efek blebek'
-										: isEn
-											? 'Pull & hold throttle grip ->'
-											: 'Tarik & tahan selongsong gas ->'}
-								</span>
-								<span class="font-semibold text-accent">{isEn ? 'Full gas' : 'Gas pol'}</span>
-							</div>
+								<!-- 45 radial precision ticks & 0..11 (x1000 r/min) numbers -->
+								{#each gaugeTicks as tick}
+									{@const passed = displayRpm > 0 && displayRpm >= tick.rpm}
+									<line
+										x1={tick.x1}
+										y1={tick.y1}
+										x2={tick.x2}
+										y2={tick.y2}
+										stroke={tick.isRedZone
+											? passed
+												? '#f87171'
+												: '#991b1b'
+											: passed
+												? tick.isWarnZone
+													? '#f59e0b'
+													: '#9ef01a'
+												: tick.isMajor
+													? '#8a948e'
+													: '#38423c'}
+										stroke-width={tick.isMajor ? '2.2' : '1.2'}
+										stroke-linecap="round"
+									/>
+									{#if tick.label !== undefined && tick.lx !== undefined && tick.ly !== undefined}
+										<text
+											x={tick.lx}
+											y={tick.ly}
+											text-anchor="middle"
+											dominant-baseline="central"
+											fill={tick.isRedZone
+												? '#f87171'
+												: passed
+													? '#f4f6f2'
+													: '#8a948e'}
+											font-family="var(--font-display)"
+											font-size="11.5"
+											font-weight="700"
+										>
+											{tick.label}
+										</text>
+									{/if}
+								{/each}
 
-							<!-- Sliding & rotating ribbed motorcycle rubber throttle sleeve -->
-							<div
-								aria-hidden="true"
-								class="pointer-events-none absolute top-1.5 bottom-1.5 flex w-24 items-center justify-between rounded-lg border border-accent/60 bg-obsidian px-2.5 text-obsidian-ink shadow-sm"
-								style:left={`calc(${gripPull} * (100% - 6.75rem) + 0.375rem)`}
-							>
-								<span class="h-7 w-1 rounded-full bg-accent"></span>
-								<div
-									class="flex flex-1 flex-col justify-center gap-1 px-2"
-									style:transform={`translateY(${((gripPull * 18) % 6) - 3}px)`}
+								<!-- Shift / Limiter LED Lamp & Scale Unit -->
+								<circle
+									cx={GAUGE_CX}
+									cy="81"
+									r="4"
+									fill={telemetry.isLimiter
+										? '#f87171'
+										: displayRpm >= 6800
+											? '#9ef01a'
+											: '#262f2a'}
+									filter={displayRpm >= 6800 ? 'url(#needleGlow)' : undefined}
+								/>
+								<text
+									x={GAUGE_CX}
+									y="95"
+									text-anchor="middle"
+									fill="#8a948e"
+									font-family="var(--font-display)"
+									font-size="9.5"
+									font-weight="600"
 								>
-									<span class="h-0.5 w-full rounded-full bg-obsidian-ink/35"></span>
-									<span class="h-0.5 w-full rounded-full bg-accent/80"></span>
-									<span class="h-0.5 w-full rounded-full bg-obsidian-ink/35"></span>
-									<span class="h-0.5 w-full rounded-full bg-obsidian-ink/60"></span>
-								</div>
-								<span class="font-display text-sm font-bold text-accent tabular-nums">
-									{Math.round(gripPull * 100)}%
-								</span>
-							</div>
+									x1000 rpm
+								</text>
+
+								<!-- Integrated Lower Digital LCD Cutout (Bench km/h + exact RPM + dBA) -->
+								<rect
+									x="68"
+									y="150"
+									width="124"
+									height="56"
+									rx="10"
+									fill="#0a0d0b"
+									stroke="#26302a"
+									stroke-width="1.2"
+								/>
+								<text
+									x="118"
+									y="173"
+									text-anchor="end"
+									fill="#f4f6f2"
+									font-family="var(--font-display)"
+									font-size="21"
+									font-weight="700"
+								>
+									{simulatedKmh}
+								</text>
+								<text
+									x="123"
+									y="173"
+									text-anchor="start"
+									fill="#8a948e"
+									font-family="var(--font-display)"
+									font-size="10"
+									font-weight="600"
+								>
+									{isEn ? 'km/h' : 'km/j'}
+								</text>
+								<text
+									x="184"
+									y="172"
+									text-anchor="end"
+									fill={telemetry.isLimiter ? '#f87171' : '#9ef01a'}
+									font-family="var(--font-display)"
+									font-size="11"
+									font-weight="700"
+								>
+									~{telemetry.running ? telemetry.liveDb : acoustics.cruiseDb} dB
+								</text>
+
+								<line x1="78" y1="182" x2="182" y2="182" stroke="#1e2621" stroke-width="1" />
+
+								<text
+									x={GAUGE_CX}
+									y="197"
+									text-anchor="middle"
+									fill="#9ef01a"
+									font-family="var(--font-display)"
+									font-size="12.5"
+									font-weight="700"
+								>
+									{displayRpm.toLocaleString('id-ID')} RPM
+								</text>
+
+								<!-- Physical Tapered Analog Needle with Counterweight & Center Hub Cap -->
+								<g transform={`translate(${GAUGE_CX}, ${GAUGE_CY}) rotate(${needleAngleDeg})`}>
+									<!-- Counterweight tail -->
+									<polygon points="-3.4,4 3.4,4 2.2,19 -2.2,19" fill="#3a453e" />
+									<!-- Luminous tapered needle blade -->
+									<polygon
+										points="-2.8,2 2.8,2 0.85,-83 -0.85,-83"
+										fill={telemetry.isLimiter || displayRpm >= 9000 ? '#f87171' : '#9ef01a'}
+										filter="url(#needleGlow)"
+									/>
+									<!-- Crisp hot core spine -->
+									<line
+										x1="0"
+										y1="-4"
+										x2="0"
+										y2="-80"
+										stroke="#f4f6f2"
+										stroke-width="1"
+										stroke-opacity="0.85"
+										stroke-linecap="round"
+									/>
+								</g>
+
+								<!-- Machined Center Pivot Hub -->
+								<circle
+									cx={GAUGE_CX}
+									cy={GAUGE_CY}
+									r="11.5"
+									fill="#181f1b"
+									stroke="#39463e"
+									stroke-width="1.8"
+								/>
+								<circle
+									cx={GAUGE_CX}
+									cy={GAUGE_CY}
+									r="4.2"
+									fill={telemetry.running ? '#9ef01a' : '#647068'}
+								/>
+							</svg>
 						</div>
 
-						<p class="mt-2 text-sm text-obsidian-muted">
-							{#if telemetry.isOverrun}
-								<span class="font-medium text-accent">
-									{isEn
-										? 'Deceleration overrun active: unburned gas burble in pipe.'
-										: 'Efek lepas gas aktif: suara blebek dan kompresi balik di pipa.'}
-								</span>
-							{:else}
+						<!-- Right: Ignition Controls + 3D-Perspective Motorcycle Handlebar Twist-Throttle -->
+						<div class="space-y-3.5 sm:col-span-6">
+							<div class="flex flex-wrap items-center gap-2">
+								<button
+									type="button"
+									aria-pressed={telemetry.running}
+									onclick={toggleEngineIgnition}
+									class="inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold transition-[background-color,border-color,color] duration-150 {telemetry.running
+										? 'border-accent bg-accent text-accent-ink'
+										: 'border-obsidian-border bg-obsidian-alt text-obsidian-ink hover:border-accent'}"
+								>
+									<span
+										aria-hidden="true"
+										class="h-2.5 w-2.5 rounded-full {telemetry.running
+											? 'bg-obsidian'
+											: 'bg-accent shadow-[0_0_8px_var(--color-accent)]'}"
+									></span>
+									<span>
+										{telemetry.running
+											? isEn
+												? 'Stop engine'
+												: 'Matikan mesin'
+											: isEn
+												? 'Start engine'
+												: 'Starter mesin'}
+									</span>
+								</button>
+
+								<button
+									type="button"
+									onclick={triggerQuickBlip}
+									class="cursor-pointer rounded-full border border-obsidian-border bg-obsidian-alt px-3.5 py-2 text-sm font-medium text-obsidian-ink transition-[border-color,color] duration-150 hover:border-accent hover:text-accent"
+								>
+									{isEn ? 'Blip gas' : 'Blayer cepat'}
+								</button>
+							</div>
+
+							<!-- Handlebar Grip Header Readout (Cleanly outside track, zero overlap) -->
+							<div class="space-y-1.5">
+								<div class="flex items-baseline justify-between text-sm tabular-nums">
+									<span class="font-medium text-obsidian-muted">
+										{isEn ? 'Twist-throttle grip' : 'Selongsong stang gas'}
+									</span>
+									<span class="font-display font-bold text-accent">
+										{Math.round(throttleDemand * 68)}° · {Math.round(throttleDemand * 100)}%
+									</span>
+								</div>
+
+								<!-- Interactive Motorcycle Right-Hand Handlebar Sleeve -->
+								<div
+									bind:this={throttleTrackEl}
+									role="slider"
+									tabindex="0"
+									aria-label={isEn
+										? 'Motorcycle twist throttle grip. Drag right or pull down and hold to rev needle, release to snap back to idle.'
+										: 'Selongsong stang gas motor. Tarik ke kanan atau putar ke bawah dan tahan untuk menaikkan jarum RPM, lepas untuk langsam.'}
+									aria-valuemin={0}
+									aria-valuemax={100}
+									aria-valuenow={Math.round(gripPull * 100)}
+									aria-valuetext={`${Math.round(gripPull * 100)}% gas, ${displayRpm} RPM`}
+									onpointerdown={onThrottlePointerDown}
+									onpointermove={onThrottlePointerMove}
+									onpointerup={onThrottlePointerUp}
+									onpointercancel={onThrottlePointerUp}
+									onkeydown={onThrottleKeyDown}
+									onkeyup={onThrottleKeyUp}
+									class="relative flex h-20 w-full cursor-grab items-center overflow-hidden rounded-xl border border-obsidian-border bg-obsidian-alt select-none touch-none focus-visible:outline-2 focus-visible:outline-accent {isPullingThrottle
+										? 'cursor-grabbing border-accent'
+										: ''}"
+								>
+									<!-- Left Master Switchgear Collar (Rumah Kabel Gas Stang Kanan) -->
+									<div
+										aria-hidden="true"
+										class="z-10 flex h-full w-9 shrink-0 flex-col items-center justify-center border-r border-obsidian-border bg-[#121714]"
+									>
+										<span class="h-3 w-3 rounded-full border border-accent/70 bg-accent/25"></span>
+										<span class="mt-1.5 h-5 w-1.5 rounded-full bg-obsidian-border"></span>
+									</div>
+
+									<!-- Cylindrical Rubber Grip Barrel with Rotating Ribs -->
+									<div class="relative h-full flex-1 overflow-hidden">
+										<!-- Electric Lime throttle cable tension fill -->
+										<div
+											aria-hidden="true"
+											class="pointer-events-none absolute inset-y-0 left-0 bg-accent/20"
+											style:width={`${gripPull * 100}%`}
+										></div>
+
+										<!-- Rotating horizontal rubber grip ribs (simulate downward wrist twist!) -->
+										<div
+											aria-hidden="true"
+											class="pointer-events-none absolute inset-0 flex flex-col justify-between px-3 py-2.5 opacity-65"
+											style:transform={`translateY(${((gripPull * 36) % 10) - 5}px)`}
+										>
+											{#each Array.from({ length: 6 }, (_, rIdx) => rIdx) as rIdx}
+												<span
+													class="h-0.5 w-full rounded-full {rIdx % 2 === 0
+														? 'bg-obsidian-ink/25'
+														: 'bg-accent/45'}"
+												></span>
+											{/each}
+										</div>
+
+										<!-- Sliding Index Collar on the Sleeve -->
+										<div
+											aria-hidden="true"
+											class="pointer-events-none absolute top-2 bottom-2 w-2.5 rounded-full bg-accent shadow-[0_0_12px_var(--color-accent)]"
+											style:left={`calc(${gripPull} * (100% - 1.25rem) + 0.35rem)`}
+										></div>
+
+										<!-- Clear non-overlapping gesture prompt -->
+										<div
+											aria-hidden="true"
+											class="pointer-events-none absolute inset-0 flex items-center justify-center px-4 text-center text-sm font-semibold text-obsidian-ink"
+										>
+											<span class="rounded-full bg-obsidian/80 px-3 py-1 backdrop-blur-xs">
+												{isPullingThrottle
+													? telemetry.isLimiter
+														? isEn
+															? 'Rev limiter bounce!'
+															: 'Mentok limiter puncak!'
+														: isEn
+															? 'Release to snap back'
+															: 'Lepas untuk efek blebek'
+													: isEn
+														? 'Pull right or twist down'
+														: 'Tarik kanan / putar bawah'}
+											</span>
+										</div>
+									</div>
+
+									<!-- Right Handlebar Bar-End Weight (Jalu Stang) -->
+									<div
+										aria-hidden="true"
+										class="z-10 h-13 w-3 shrink-0 rounded-l-md border-l border-obsidian-border bg-[#222a25]"
+									></div>
+								</div>
+
+								<div class="flex items-center justify-between text-sm text-obsidian-muted tabular-nums">
+									<span>
+										{#if telemetry.isLimiter}
+											<span class="font-semibold text-danger">
+												{isEn ? 'Fuel-cut limiter!' : 'Limiter pengapian!'}
+											</span>
+										{:else if telemetry.isOverrun}
+											<span class="font-semibold text-accent">
+												{isEn ? 'Decel overrun burble' : 'Blebek lepas gas aktif'}
+											</span>
+										{:else if telemetry.running}
+											{isEn ? 'Engine idling live' : 'Mesin menyala · siap digas'}
+										{:else}
+											{isEn ? 'Grab grip or dial to auto-start' : 'Tarik stang / jarum untuk nyala'}
+										{/if}
+									</span>
+									{#if peakHoldRpm > 0}
+										<span class="font-display font-bold text-obsidian-ink">
+											{isEn ? 'Peak' : 'Puncak'} {peakHoldRpm.toLocaleString('id-ID')}
+										</span>
+									{/if}
+								</div>
+							</div>
+
+							<p class="text-sm leading-relaxed text-obsidian-muted">
 								{isEn
-									? 'Tip: leave engine idling while changing baffle, barrel length, or dB killer to hear live tone differences.'
-									: 'Tips: biarkan mesin menyala langsam sambil mengganti sarangan, panjang tabung, atau dB killer untuk mendengar perubahan suara secara langsung.'}
-							{/if}
-						</p>
+									? 'Change baffle core, barrel length, or dB killer while idling to compare live exhaust tone.'
+									: 'Ganti sarangan, panjang tabung, atau dB killer saat langsam untuk membandingkan karakter suara langsung.'}
+							</p>
+						</div>
 					</div>
 
 					<!-- Live Acoustic DNA Meters derived from chosen parts -->
