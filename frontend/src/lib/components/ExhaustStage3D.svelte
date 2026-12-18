@@ -13,7 +13,9 @@
 		inletMm = 50,
 		theme = 'light',
 		lang = 'id',
-		cameraPreset = 'side'
+		cameraPreset = 'side',
+		engineRunning = false,
+		rpmNormalized = 0
 	}: {
 		parts: ExhaustParts;
 		dbKiller?: boolean;
@@ -22,6 +24,8 @@
 		theme?: 'light' | 'dark';
 		lang?: 'id' | 'en';
 		cameraPreset?: ExhaustCameraPreset;
+		engineRunning?: boolean;
+		rpmNormalized?: number;
 	} = $props();
 
 	let stageContainer: HTMLDivElement | undefined = $state();
@@ -45,6 +49,7 @@
 
 	$effect(() => {
 		// Track reactive exhaust props so any part/color/text/dB-killer update rebuilds cleanly
+		void parts.scope;
 		void parts.tier;
 		void parts.header_type;
 		void parts.header_finish;
@@ -333,9 +338,9 @@
 					const isDark = nextTheme === 'dark';
 					shadowMat.map = isDark ? darkShadowTex : lightShadowTex;
 					shadowMat.needsUpdate = true;
-					rimLight.color.setHex(isDark ? 0x39ff14 : 0xffe4cc);
-					rimLight.intensity = isDark ? 1.4 : 1.15;
-					keyLight.intensity = isDark ? 2.15 : 1.85;
+					rimLight.color.setHex(isDark ? 0x9ef01a : 0xd9f99d);
+					rimLight.intensity = isDark ? 1.4 : 1.05;
+					keyLight.intensity = isDark ? 2.15 : 1.88;
 					scene.environmentIntensity = isDark ? 1.25 : 1.08;
 				};
 
@@ -344,6 +349,8 @@
 				setPresetFn = applyPreset;
 				renderAndCaptureFn = () => {
 					if (!renderer || !sceneRef || !cameraRef || !canvasEl) return null;
+					pivot.position.set(0, 0, 0);
+					pivot.rotation.z = 0;
 					renderer.render(sceneRef, cameraRef);
 					return canvasEl.toDataURL('image/png');
 				};
@@ -384,6 +391,19 @@
 
 					pivot.rotation.y = currentYaw;
 					pivot.rotation.x = currentPitch;
+
+					if (engineRunning && !reduceMotion) {
+						const t = performance.now() * 0.001;
+						const freq = 26 + rpmNormalized * 58;
+						const amp = 0.0022 + rpmNormalized * 0.0068;
+						pivot.position.y = Math.sin(t * freq * Math.PI * 2) * amp;
+						pivot.position.x = Math.cos(t * freq * 1.37 * Math.PI * 2) * amp * 0.45;
+						pivot.rotation.z = Math.sin(t * freq * 0.5 * Math.PI * 2) * amp * 0.65;
+					} else {
+						pivot.position.y *= 0.8;
+						pivot.position.x *= 0.8;
+						pivot.rotation.z *= 0.8;
+					}
 
 					renderer?.render(scene, camera);
 				};

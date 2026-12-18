@@ -551,7 +551,7 @@
 				fillLight.position.set(-4.6, 2.8, 2.2);
 				scene.add(fillLight);
 
-				const rimLight = new THREE.DirectionalLight(0xd97746, 0.65);
+				const rimLight = new THREE.DirectionalLight(0xa3e635, 0.72);
 				rimLight.position.set(-2.4, 2.1, -5.2);
 				scene.add(rimLight);
 
@@ -594,20 +594,20 @@
 
 				const applyThemeLights = (nextTheme: ThemeMode) => {
 					if (nextTheme === 'dark') {
-						rimLight.color.setHex(0x39ff14);
-						rimLight.intensity = 1.35;
+						rimLight.color.setHex(0x9ef01a);
+						rimLight.intensity = 1.4;
 						keyLight.intensity = 2.2;
 						fillLight.intensity = 1.1;
 						hemiLight.intensity = 0.6;
-						scene.environmentIntensity = 0.9;
+						scene.environmentIntensity = 0.92;
 						shadowMat.map = darkShadowTex;
 					} else {
-						rimLight.color.setHex(0xd97746);
-						rimLight.intensity = 0.65;
-						keyLight.intensity = 1.85;
-						fillLight.intensity = 0.9;
+						rimLight.color.setHex(0xa3e635);
+						rimLight.intensity = 0.75;
+						keyLight.intensity = 1.88;
+						fillLight.intensity = 0.92;
 						hemiLight.intensity = 0.55;
-						scene.environmentIntensity = 1.05;
+						scene.environmentIntensity = 1.06;
 						shadowMat.map = lightShadowTex;
 					}
 					shadowMat.needsUpdate = true;
@@ -742,8 +742,8 @@
 			: 'Tampilan 3D interaktif 360 derajat Knalpot Custom. Geser atau gunakan tombol panah untuk memutar objek.'}
 	class="relative h-full w-full overflow-hidden outline-none transition-[background-color] duration-200 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset {theme ===
 	'dark'
-		? 'bg-[radial-gradient(circle_at_50%_42%,#15181c_0%,#090a0c_70%,#050506_100%)]'
-		: 'bg-[radial-gradient(circle_at_50%_42%,#ffffff_0%,#f5f5f3_70%,#ebebea_100%)]'}"
+		? 'bg-[radial-gradient(circle_at_50%_42%,#151b17_0%,#090c0a_70%,#050706_100%)]'
+		: 'bg-[radial-gradient(circle_at_50%_42%,#ffffff_0%,#f2f4ef_70%,#e3e7de_100%)]'}"
 >
 	{#if !ready || webglFailed}
 		<img

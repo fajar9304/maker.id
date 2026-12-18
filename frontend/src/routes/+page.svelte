@@ -11,6 +11,7 @@
 	interface TrackSpec {
 		label: string;
 		value: string;
+		highlight?: boolean;
 		tabular?: boolean;
 	}
 
@@ -41,13 +42,15 @@
 
 	interface LocaleContent {
 		pageTitle: string;
-		heroTitle: string;
+		heroLead: string;
+		heroHighlight: string;
 		heroSubtitle: string;
 		heroCta: string;
 		heroSwitcherAria: string;
 		heroModels: { id: HeroModel; label: string }[];
 		heroDragHint: string;
-		tracksHeading: string;
+		tracksLead: string;
+		tracksHighlight: string;
 		tracksAria: string;
 		tracks: Record<ProductionTrack, TrackInfo>;
 		packagingHeading: string;
@@ -55,64 +58,68 @@
 		packagingAria: string;
 		packagingOptions: PackagingInfo[];
 		workflowHeading: string;
+		workflowIntro: string;
 		workflowImageAlt: string;
 		workflowSteps: { title: string; body: string }[];
-		closingHeading: string;
-		closingLinks: { title: string; price: string; href: string }[];
+		closingLead: string;
+		closingHighlight: string;
+		closingCta: string;
 	}
 
 	const copyByLang: Record<'id' | 'en', LocaleContent> = {
 		id: {
 			pageTitle: 'maker.id | Knalpot Custom & Studio Grafir Laser',
-			heroTitle: 'Knalpot dan grafir custom, dibuat presisi sesuai pesanan.',
+			heroLead: 'Knalpot dan grafir custom, dibuat',
+			heroHighlight: 'presisi.',
 			heroSubtitle:
-				'Pesan satuan maupun partai kecil langsung ke pengrajin spesialis dengan proofing digital, kemasan pilihan, dan perlindungan escrow.',
+				'Rakit karakter suara knalpot atau desain grafir milimeter langsung ke bengkel spesialis dengan digital proofing dan escrow.',
 			heroCta: 'Mulai pesan custom',
 			heroSwitcherAria: 'Pilih objek 3D interaktif',
 			heroModels: [
-				{ id: 'stone', label: 'Batu Kali Grafir' },
-				{ id: 'exhaust', label: 'Knalpot Custom' }
+				{ id: 'exhaust', label: 'Knalpot Custom' },
+				{ id: 'stone', label: 'Batu Kali Grafir' }
 			],
 			heroDragHint: 'Geser objek untuk memutar 360°',
-			tracksHeading: 'Dua jalur produksi, satu standar presisi.',
+			tracksLead: 'Dua jalur produksi,',
+			tracksHighlight: 'satu standar presisi.',
 			tracksAria: 'Pilih jalur produksi',
 			tracks: {
 				exhaust: {
 					id: 'exhaust',
 					tabLabel: 'Knalpot Custom',
 					image: '/images/craft-exhaust-weld.png',
-					alt: 'Detail las TIG tembaga keemasan pada pipa header stainless steel 304 dan silincer knalpot custom maker.id',
-					title: 'Dibentuk khusus sesuai spek mesin dan karakter suara motormu',
+					alt: 'Detail las TIG presisi pada pipa header stainless steel 304 dan silincer knalpot custom maker.id',
+					title: 'Rakit dari target suara incaran atau pesan custom part eceran',
 					description:
-						'Tentukan merk, tipe, tahun, kapasitas mesin, material stainless 304 atau titanium, serta opsi grafir logo langsung di silincer. Mitra mengirim sketsa ukuran untuk persetujuanmu sebelum proses las dimulai.',
-					ctaLabel: 'Atur spesifikasi knalpot',
+						'Pilih resep suara adem harian hingga kompetisi, padukan modul leher, tabung, sarangan, dan moncong, lalu uji lewat simulator tarik selongsong gas sebelum masuk digital proofing.',
+					ctaLabel: 'Buka perakit knalpot',
 					href: '/exhaust',
 					specs: [
-						{ label: 'Estimasi mulai dari', value: formatIdr(850_000), tabular: true },
-						{ label: 'Tahap persetujuan', value: 'Digital proofing sebelum las' },
-						{ label: 'Material utama', value: 'Stainless 304 dan Titanium' }
+						{ label: 'Rakitan utuh mulai', value: formatIdr(390_000), highlight: true, tabular: true },
+						{ label: 'Custom part mulai', value: formatIdr(85_000), tabular: true },
+						{ label: 'Persetujuan & material', value: 'Digital proofing · Stainless 304 & Titanium' }
 					]
 				},
 				studio: {
 					id: 'studio',
 					tabLabel: 'Studio Grafir 2D',
 					image: '/images/craft-stone-laser.png',
-					alt: 'Plakat batu andesit gelap, tatakan marmer putih, dan tumbler stainless dengan hasil grafir laser presisi',
-					title: 'Atur posisi desain dalam skala milimeter langsung di peramban',
+					alt: 'Plakat batu andesit gelap, tatakan marmer putih, dan batu kali oval dengan hasil grafir laser presisi',
+					title: 'Atur posisi desain skala milimeter dengan proyeksi batu 3D langsung',
 					description:
-						'Unggah aset atau susun teks di kanvas Studio 2D untuk batu kali oval, plakat andesit, tatakan marmer, kayu, logam, hingga tumbler laser fiber. Cocok untuk pesanan satuan maupun kebutuhan komunitas dan brand.',
+						'Unggah vector atau susun tipografi di kanvas Studio 2D untuk batu kali oval, plakat andesit, dan tatakan marmer. Cocok untuk satuan maupun produksi brand dengan kemasan pilihan.',
 					ctaLabel: 'Buka studio grafir 2D',
 					href: '/studio',
 					specs: [
-						{ label: 'Estimasi mulai dari', value: formatIdr(175_000), tabular: true },
-						{ label: 'Area kerja studio', value: 'Presisi koordinat milimeter' },
-						{ label: 'Pilihan media', value: 'Batu kali oval, andesit, marmer, logam, kayu' }
+						{ label: 'Estimasi mulai dari', value: formatIdr(175_000), highlight: true, tabular: true },
+						{ label: 'Akurasi area kerja', value: 'Koordinat milimeter real-time' },
+						{ label: 'Pilihan media', value: 'Batu kali oval, andesit, marmer Carrara & Nero' }
 					]
 				}
 			},
 			packagingHeading: 'Kemasan polos atau branding, siap untuk brand kamu.',
 			packagingIntro:
-				'Instruksi kemasan tercatat langsung di lembar kerja mitra dan diverifikasi lewat foto QC sebelum paket dikirim.',
+				'Instruksi kemasan dikunci langsung di lembar kerja mitra dan wajib lolos verifikasi foto QC sebelum paket diserahkan ke kurir.',
 			packagingAria: 'Pilih standar kemasan',
 			packagingOptions: [
 				{
@@ -122,10 +129,10 @@
 					alt: 'Kotak pengiriman polos abu-abu matte dengan busa pelindung potong presisi dan pengaman rangka kayu',
 					summaryTitle: 'Standar kemasan polos',
 					summaryDetail:
-						'Kotak pengiriman bersih tanpa logo pihak ketiga, ideal untuk pengiriman langsung ke konsumen akhirmu.',
-					cratingTitle: 'Opsi pengaman ekstra',
+						'Kotak pengiriman bersih tanpa logo pihak ketiga, siap dikirim langsung ke pelanggan akhirmu.',
+					cratingTitle: 'Proteksi kargo & kayu',
 					cratingDetail:
-						'Perlindungan busa presisi ditambah opsi packing kayu dan asuransi untuk material batu alam atau knalpot.',
+						'Busa penahan benturan ditambah kerangka kayu untuk menjaga silincer, leher pipa, dan batu alam tetap utuh.',
 					feeLabel: 'Tambahan biaya kemasan',
 					feeValue: formatIdr(0)
 				},
@@ -133,13 +140,13 @@
 					id: 'maker_branded',
 					tabLabel: 'Branding maker.id',
 					image: '/images/packaging-maker.png',
-					alt: 'Kotak presentasi putih gading matte dengan aksen pita foil tembaga halus dan pelindung dalam gelap',
+					alt: 'Kotak presentasi bersih dengan identitas resmi maker.id dan pelindung dalam gelap',
 					summaryTitle: 'Kemasan resmi maker.id',
 					summaryDetail:
-						'Kotak presentasi terkurasi dengan identitas maker.id dan segel kualitas workshop untuk hadiah atau koleksi pribadi.',
-					cratingTitle: 'Proteksi pengiriman',
+						'Kotak presentasi terkurasi dengan segel standar kualitas bengkel mitra untuk pesanan pribadi maupun hadiah.',
+					cratingTitle: 'Dokumentasi sebelum kirim',
 					cratingDetail:
-						'Interior pelindung benturan berlapis lengkap dengan dokumentasi foto kondisi kemasan saat lolos QC.',
+						'Kondisi fisik produk dan kelengkapan kemasan difoto saat tahap QC sebelum nomor resi diterbitkan.',
 					feeLabel: 'Tambahan biaya kemasan',
 					feeValue: formatIdr(0)
 				},
@@ -147,95 +154,97 @@
 					id: 'custom_branded',
 					tabLabel: 'Custom Branding',
 					image: '/images/packaging-custom.png',
-					alt: 'Kotak presentasi charcoal matte dengan bingkai emblem foil tembaga dan kartu ucapan lipat bersih',
+					alt: 'Kotak presentasi gelap matte dengan stiker identitas brand klien dan kartu sisipan bersih',
 					summaryTitle: 'Identitas brand kamu sendiri',
 					summaryDetail:
-						'Dilengkapi stiker logo atau bingkai emblem serta kartu ucapan khusus untuk kebutuhan komunitas, bengkel, dan brand.',
-					cratingTitle: 'Verifikasi di lembar kerja',
+						'Dilengkapi label logo dan kartu sisipan khusus untuk kebutuhan komunitas motor, bengkel, maupun merchandise brand.',
+					cratingTitle: 'Verifikasi lembar kerja',
 					cratingDetail:
-						'Instruksi kemasan custom wajib dikonfirmasi mitra dengan foto QC sebelum status berubah menjadi siap kirim.',
+						'Mitra wajib mengunggah bukti foto kemasan berlogo klien sebelum tiket berubah menjadi siap kirim.',
 					feeLabel: 'Tambahan mulai dari',
 					feeValue: formatIdr(10_000)
 				}
 			],
-			workflowHeading: 'Transparan dari proofing sampai paket tiba.',
+			workflowHeading: 'Alur produksi transparan dalam 4 tahap.',
+			workflowIntro:
+				'Setiap pesanan tercatat sebagai tiket produksi terstruktur sehingga ukuran, suara, dan kemasan tidak melenceng dari kesepakatan.',
 			workflowImageAlt:
 				'Meja inspeksi bengkel custom dengan kaliper digital mengukur batu andesit grafir di samping tutup knalpot stainless',
 			workflowSteps: [
 				{
+					title: 'Racik spesifikasi',
+					body: 'Pilih resep suara knalpot, custom part, atau tata letak grafir milimeter beserta opsi kemasan.'
+				},
+				{
 					title: 'Proofing digital',
-					body: 'Sketsa ukuran dan posisi grafir dikirim mitra untuk kamu setujui sebelum bahan dipotong.'
+					body: 'Mitra mengirim sketsa dimensi dan posisi grafir untuk kamu setujui sebelum bahan dipotong atau dilas.'
 				},
 				{
-					title: 'Produksi bengkel spesialis',
-					body: 'Dikerjakan langsung oleh workshop knalpot dan studio laser terverifikasi di belakang layar.'
+					title: 'Produksi & foto QC',
+					body: 'Workshop spesialis memproduksi pesanan dan wajib mengunggah bukti foto serta video QC akhir.'
 				},
 				{
-					title: 'Wajib foto dan video QC',
-					body: 'Hasil akhir dan kesesuaian kemasan diverifikasi lewat bukti visual sebelum dikirim.'
-				},
-				{
-					title: 'Dana aman di escrow',
-					body: 'Pembayaran baru diteruskan ke mitra setelah pesanan kamu terima sesuai brief.'
+					title: 'Kirim & cairkan escrow',
+					body: 'Paket dikirim sesuai standar kemasan pilihan dan dana escrow baru diteruskan setelah pesanan tiba.'
 				}
 			],
-			closingHeading: 'Siap memulai pesanan custom pertamamu?',
-			closingLinks: [
-				{ title: 'Knalpot Custom', price: `Mulai ${formatIdr(850_000)}`, href: '/exhaust' },
-				{ title: 'Studio Grafir 2D', price: `Mulai ${formatIdr(175_000)}`, href: '/studio' }
-			]
+			closingLead: 'Siap merakit suara dan detail',
+			closingHighlight: 'pesanan pertamamu?',
+			closingCta: 'Mulai rakit knalpot'
 		},
 		en: {
 			pageTitle: 'maker.id | Custom Exhaust & 2D Laser Engraving Studio',
-			heroTitle: 'Custom exhausts and laser engraving, built to exact spec.',
+			heroLead: 'Custom exhausts and laser craft, built',
+			heroHighlight: 'to spec.',
 			heroSubtitle:
-				'Order single pieces or small batches directly from specialist workshops with digital proofing, tailored packaging, and escrow protection.',
-			heroCta: 'Start custom order',
+				'Build your target exhaust sound or millimeter engraving layout directly with specialist workshops backed by digital proofing and escrow.',
+			heroCta: 'Start custom build',
 			heroSwitcherAria: 'Choose interactive 3D object',
 			heroModels: [
-				{ id: 'stone', label: 'Engraved Stone' },
-				{ id: 'exhaust', label: 'Custom Exhaust' }
+				{ id: 'exhaust', label: 'Custom Exhaust' },
+				{ id: 'stone', label: 'Engraved Stone' }
 			],
 			heroDragHint: 'Drag object to rotate 360°',
-			tracksHeading: 'Two production tracks, one precision standard.',
+			tracksLead: 'Two production tracks,',
+			tracksHighlight: 'one precision standard.',
 			tracksAria: 'Choose production track',
 			tracks: {
 				exhaust: {
 					id: 'exhaust',
 					tabLabel: 'Custom Exhaust',
 					image: '/images/craft-exhaust-weld.png',
-					alt: 'Macro view of golden-copper TIG weld beads on a custom stainless steel 304 motorcycle exhaust silencer',
-					title: 'Built around your engine specs and preferred sound character',
+					alt: 'Precision TIG weld beads on a custom stainless steel 304 motorcycle exhaust silencer',
+					title: 'Build around a target sound recipe or order standalone custom parts',
 					description:
-						'Specify motorcycle brand, model, year, engine cc, stainless 304 or titanium material, and optional silencer laser engraving. Partner workshops send dimensional digital proofs for your approval before welding begins.',
-					ctaLabel: 'Configure custom exhaust',
+						'Select street-quiet or track-crisp sound presets, mix headers, barrel lengths, baffles, and tips, then test with the twist-throttle simulator before digital proofing.',
+					ctaLabel: 'Open exhaust builder',
 					href: '/exhaust',
 					specs: [
-						{ label: 'Starting from', value: formatIdr(850_000), tabular: true },
-						{ label: 'Approval gate', value: 'Digital proofing before welding' },
-						{ label: 'Primary materials', value: 'Stainless 304 and Titanium' }
+						{ label: 'Complete build from', value: formatIdr(390_000), highlight: true, tabular: true },
+						{ label: 'Standalone part from', value: formatIdr(85_000), tabular: true },
+						{ label: 'Approval & metals', value: 'Digital proofing · Stainless 304 & Titanium' }
 					]
 				},
 				studio: {
 					id: 'studio',
 					tabLabel: '2D Studio',
 					image: '/images/craft-stone-laser.png',
-					alt: 'Dark Indonesian andesite plaque, honed marble coaster, and matte black stainless tumbler with geometric laser engraving',
-					title: 'Position artwork in exact millimeters straight in your browser',
+					alt: 'Dark Indonesian andesite plaque, marble coaster, and river stone with precision laser engraving',
+					title: 'Position artwork in exact millimeters with live 3D stone depth',
 					description:
-						'Upload assets or compose lettering on our 2D Studio canvas for oval river stones, andesite plaques, marble coasters, wood, metal, and fiber-lasered tumblers. Ideal for single gifts or brand batches.',
+						'Upload vectors or compose typography on our 2D canvas for oval river stones, andesite plaques, and marble coasters. Built for single gifts or branded batches.',
 					ctaLabel: 'Open 2D engraving studio',
 					href: '/studio',
 					specs: [
-						{ label: 'Starting from', value: formatIdr(175_000), tabular: true },
-						{ label: 'Studio coordinate grid', value: 'Millimeter precision placement' },
-						{ label: 'Supported media', value: 'Oval river stone, andesite, marble, metal, wood' }
+						{ label: 'Starting from', value: formatIdr(175_000), highlight: true, tabular: true },
+						{ label: 'Workspace accuracy', value: 'Real-time millimeter coordinates' },
+						{ label: 'Supported media', value: 'River basalt, volcanic andesite, Carrara & Nero marble' }
 					]
 				}
 			},
 			packagingHeading: 'Plain or branded packaging, ready for your brand.',
 			packagingIntro:
-				'Packaging instructions are locked directly into the partner worksheet and verified with QC photos before dispatch.',
+				'Packaging instructions lock directly onto the partner worksheet and require mandatory QC photo verification prior to dispatch.',
 			packagingAria: 'Choose packaging standard',
 			packagingOptions: [
 				{
@@ -245,10 +254,10 @@
 					alt: 'Clean unbranded matte gray shipping box with precision-cut protective foam and wood crating frame',
 					summaryTitle: 'Plain unbranded standard',
 					summaryDetail:
-						'Clean shipping presentation with zero third-party logos, ready for blind fulfillment straight to your end buyer.',
-					cratingTitle: 'Extra transit protection',
+						'Clean neutral outer box with zero third-party logos, ready for blind fulfillment straight to your customer.',
+					cratingTitle: 'Cargo & wood guard',
 					cratingDetail:
-						'Precision foam inserts paired with optional wood crating and insurance for natural stone or exhaust shipments.',
+						'Impact-absorbing inserts paired with wood crating to protect silencers, bent headers, and natural stone.',
 					feeLabel: 'Additional packaging fee',
 					feeValue: formatIdr(0)
 				},
@@ -256,13 +265,13 @@
 					id: 'maker_branded',
 					tabLabel: 'maker.id Branded',
 					image: '/images/packaging-maker.png',
-					alt: 'Matte off-white rigid presentation box with burnt-copper foil band and charcoal protective interior',
-					summaryTitle: 'Official maker.id presentation',
+					alt: 'Matte presentation box carrying official maker.id identity and dark protective foam',
+					summaryTitle: 'Official maker.id box',
 					summaryDetail:
-						'Curated rigid presentation box carrying the maker.id identity and workshop quality seal for gifts or personal builds.',
-					cratingTitle: 'Shipment protection',
+						'Curated presentation box sealed with workshop quality verification for personal builds or gifts.',
+					cratingTitle: 'Pre-dispatch documentation',
 					cratingDetail:
-						'Layered impact-absorbing interior documented via mandatory QC photography before dispatch.',
+						'Finished product and packaging condition are photographed during QC before tracking numbers are issued.',
 					feeLabel: 'Additional packaging fee',
 					feeValue: formatIdr(0)
 				},
@@ -270,47 +279,47 @@
 					id: 'custom_branded',
 					tabLabel: 'Custom Branding',
 					image: '/images/packaging-custom.png',
-					alt: 'Matte charcoal rigid presentation box with copper-foil emblem frame and folded off-white thank-you card',
+					alt: 'Matte dark presentation box with custom client logo label and clean insert card',
 					summaryTitle: 'Your own brand identity',
 					summaryDetail:
-						'Includes custom logo stickers or emblem framing plus tailored thank-you cards for communities, garages, and brands.',
+						'Includes custom logo labels and insert cards tailored for riding clubs, garages, and merchandise brands.',
 					cratingTitle: 'Worksheet verification',
 					cratingDetail:
-						'Custom packaging details must be confirmed by the partner workshop through QC photos before marked ready to ship.',
+						'Partner workshops must upload QC photos confirming your branded packaging before marking ready to ship.',
 					feeLabel: 'Additional fee from',
 					feeValue: formatIdr(10_000)
 				}
 			],
-			workflowHeading: 'Transparent from proofing to doorstep delivery.',
+			workflowHeading: 'Transparent fulfillment in 4 clear steps.',
+			workflowIntro:
+				'Every order runs on a structured backstage ticket so dimensions, sound profile, and packaging stay true to your brief.',
 			workflowImageAlt:
 				'Custom craft inspection bench with digital caliper measuring engraved dark andesite block beside a stainless exhaust end-cap',
 			workflowSteps: [
 				{
+					title: 'Configure spec',
+					body: 'Choose your exhaust sound recipe, standalone part, or millimeter stone layout plus packaging mode.'
+				},
+				{
 					title: 'Digital proofing',
-					body: 'Dimensions and engraving placement sketches are sent for your sign-off before any material is cut.'
+					body: 'Receive dimensional sketches and laser placement proofs for approval before cutting or welding.'
 				},
 				{
-					title: 'Specialist production',
-					body: 'Crafted directly by verified custom exhaust garages and laser studios operating backstage.'
+					title: 'Craft & photo QC',
+					body: 'Verified backstage specialists build your order and upload mandatory QC photo and video proof.'
 				},
 				{
-					title: 'Mandatory photo & video QC',
-					body: 'Finished craft and packaging accuracy are verified with visual proof prior to courier handoff.'
-				},
-				{
-					title: 'Protected by escrow',
-					body: 'Funds are released to the partner workshop only after your custom order arrives as briefed.'
+					title: 'Ship & escrow release',
+					body: 'Dispatched with your chosen packaging while escrow funds release only after safe delivery.'
 				}
 			],
-			closingHeading: 'Ready to start your first custom build?',
-			closingLinks: [
-				{ title: 'Custom Exhaust', price: `From ${formatIdr(850_000)}`, href: '/exhaust' },
-				{ title: '2D Engraving Studio', price: `From ${formatIdr(175_000)}`, href: '/studio' }
-			]
+			closingLead: 'Ready to build the sound and spec of',
+			closingHighlight: 'your first order?',
+			closingCta: 'Start exhaust build'
 		}
 	};
 
-	let heroModel = $state<HeroModel>('stone');
+	let heroModel = $state<HeroModel>('exhaust');
 	let activeTrack = $state<ProductionTrack>('exhaust');
 	let activePackaging = $state<PackagingType>('plain');
 
@@ -346,8 +355,8 @@
 		}
 
 		node.style.opacity = '0';
-		node.style.transform = 'translate3d(0, 20px, 0)';
-		node.style.transition = `opacity 520ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms, transform 520ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms`;
+		node.style.transform = 'translate3d(0, 18px, 0)';
+		node.style.transition = `opacity 500ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms, transform 500ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms`;
 
 		const observer = new IntersectionObserver(
 			(entries) => {
@@ -359,7 +368,7 @@
 					}
 				}
 			},
-			{ threshold: 0.04 }
+			{ threshold: 0.05 }
 		);
 
 		observer.observe(node);
@@ -418,38 +427,67 @@
 	<title>{content.pageTitle}</title>
 </svelte:head>
 
+<!-- HERO: Monumental geometric display type + Electric Lime orbital accent + 360 3D Workbench -->
 <section
 	bind:this={heroSection}
-	class="bg-gradient-to-b from-surface via-surface to-canvas pt-20 pb-14 transition-[background-color] duration-200 sm:pt-22 sm:pb-16"
+	class="relative overflow-hidden bg-canvas pt-22 pb-16 transition-[background-color] duration-200 sm:pt-26 sm:pb-20"
 >
-	<div class="mx-auto max-w-6xl px-5 sm:px-8">
+	<!-- Subtle architectural orbital arc inspired by reference composition -->
+	<svg
+		aria-hidden="true"
+		viewBox="0 0 1200 520"
+		fill="none"
+		class="pointer-events-none absolute top-14 left-1/2 w-[1160px] max-w-none -translate-x-1/2 opacity-55"
+	>
+		<ellipse
+			cx="600"
+			cy="290"
+			rx="520"
+			ry="155"
+			transform="rotate(-8 600 290)"
+			stroke="var(--color-accent-border)"
+			stroke-width="1.5"
+			stroke-dasharray="8 8"
+		/>
+	</svg>
+
+	<div class="relative mx-auto max-w-6xl px-5 sm:px-8">
 		<div
 			class="mx-auto max-w-4xl text-center"
-			style:transform={reduceMotion ? undefined : `translate3d(0, ${-heroProgress * 12}px, 0)`}
+			style:transform={reduceMotion ? undefined : `translate3d(0, ${-heroProgress * 10}px, 0)`}
 		>
 			<h1
-				class="hero-enter text-[clamp(2.2rem,4.9vw,3.65rem)] font-semibold leading-[1.04] tracking-[-0.035em] text-ink"
+				class="hero-enter font-display text-[clamp(2.35rem,5.4vw,4.35rem)] font-bold leading-[1.02] tracking-[-0.03em] text-ink"
 			>
-				{content.heroTitle}
+				{content.heroLead}
+				<span class="inline-block rounded-xl bg-accent px-3 py-0.5 text-accent-ink">
+					{content.heroHighlight}
+				</span>
 			</h1>
 			<p
-				class="hero-enter hero-enter-delay-1 mx-auto mt-3.5 max-w-[52ch] text-base leading-relaxed text-ink-muted"
+				class="hero-enter hero-enter-delay-1 mx-auto mt-4 max-w-[54ch] text-base leading-relaxed text-ink-muted"
 			>
 				{content.heroSubtitle}
 			</p>
-			<div class="hero-enter hero-enter-delay-2 mt-5 flex justify-center">
+			<div class="hero-enter hero-enter-delay-2 mt-6 flex justify-center">
 				<a
 					href="#jalur-produksi"
-					class="inline-flex items-center justify-center rounded-full bg-accent px-7 py-3 text-base font-semibold text-accent-ink transition-[background-color,color,transform] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-accent-hover active:scale-[0.98]"
+					class="inline-flex items-center gap-3 rounded-full bg-obsidian py-2.5 pr-2.5 pl-6 text-base font-semibold text-obsidian-ink transition-[background-color,transform] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-obsidian-alt active:scale-[0.98]"
 				>
-					{content.heroCta}
+					<span>{content.heroCta}</span>
+					<span
+						aria-hidden="true"
+						class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-ink"
+					>
+						&rarr;
+					</span>
 				</a>
 			</div>
 		</div>
 
 		<div
-			class="hero-enter hero-enter-delay-3 mx-auto mt-6 h-[clamp(240px,42vh,390px)] max-w-4xl overflow-hidden rounded-3xl border border-border/80 bg-canvas"
-			style:transform={reduceMotion ? undefined : `translate3d(0, ${-heroProgress * 14}px, 0)`}
+			class="hero-enter hero-enter-delay-3 mx-auto mt-8 h-[clamp(250px,43vh,405px)] max-w-4xl overflow-hidden rounded-3xl border border-border bg-surface shadow-xs"
+			style:transform={reduceMotion ? undefined : `translate3d(0, ${-heroProgress * 12}px, 0)`}
 		>
 			<HeroStage360 activeModel={heroModel} theme={preferences.theme} lang={preferences.lang} />
 		</div>
@@ -460,12 +498,12 @@
 			<div
 				role="tablist"
 				aria-label={content.heroSwitcherAria}
-				class="relative grid w-full max-w-[340px] grid-cols-2 rounded-full border border-border/80 bg-surface-alt p-1"
+				class="relative grid w-full max-w-[350px] grid-cols-2 rounded-full border border-border bg-surface p-1"
 			>
 				<span
 					aria-hidden="true"
-					class="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full border border-border/80 bg-surface shadow-sm transition-[transform] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)]"
-					style:transform="translateX({heroModel === 'stone' ? '0%' : '100%'})"
+					class="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-obsidian transition-[transform] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)]"
+					style:transform="translateX({heroModel === 'exhaust' ? '0%' : '100%'})"
 				></span>
 
 				{#each content.heroModels as item (item.id)}
@@ -475,8 +513,8 @@
 						role="tab"
 						aria-selected={selected}
 						onclick={() => (heroModel = item.id)}
-						class="relative z-10 cursor-pointer rounded-full px-3 py-2 text-[13px] font-medium transition-[color] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] sm:text-sm {selected
-							? 'text-ink'
+						class="relative z-10 cursor-pointer rounded-full px-3 py-2 text-sm font-semibold transition-[color] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] {selected
+							? 'text-accent'
 							: 'text-ink-muted hover:text-ink'}"
 					>
 						{item.label}
@@ -484,261 +522,285 @@
 				{/each}
 			</div>
 
-			<p class="text-sm text-ink-muted">{content.heroDragHint}</p>
+			<p class="text-sm font-medium text-ink-muted">{content.heroDragHint}</p>
 		</div>
 	</div>
 </section>
 
-<section
-	id="jalur-produksi"
-	class="scroll-mt-16 border-t border-border bg-surface py-20 transition-[background-color,border-color] duration-200 sm:py-28"
->
-	<div class="mx-auto max-w-6xl px-5 sm:px-8">
-		<div use:reveal={0} class="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-			<h2
-				class="max-w-xl text-[clamp(1.75rem,3.2vw,2.5rem)] font-semibold leading-[1.12] tracking-[-0.03em] text-ink"
-			>
-				{content.tracksHeading}
-			</h2>
-
+<!-- DARK OBSIDIAN CENTERPIECE BLOCK: Two Production Tracks + Right Vertical Metrics Stack -->
+<section id="jalur-produksi" class="scroll-mt-16 bg-canvas py-10 sm:py-16">
+	<div class="mx-auto max-w-6xl px-4 sm:px-8">
+		<div
+			use:reveal={0}
+			class="relative overflow-hidden rounded-3xl border border-obsidian-border bg-obsidian p-6 text-obsidian-ink sm:p-10 lg:p-12"
+		>
+			<!-- Subtle lime ambient aura behind center media -->
 			<div
-				role="tablist"
-				aria-label={content.tracksAria}
-				class="relative grid w-full max-w-sm grid-cols-2 rounded-full border border-border/80 bg-surface-alt p-1"
-			>
-				<span
-					aria-hidden="true"
-					class="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full border border-border/80 bg-surface shadow-sm transition-[transform] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)]"
-					style:transform="translateX({activeTrack === 'exhaust' ? '0%' : '100%'})"
-				></span>
+				aria-hidden="true"
+				class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_54%_54%,rgba(158,240,26,0.15)_0%,transparent_58%)]"
+			></div>
 
-				<button
-					type="button"
-					role="tab"
-					aria-selected={activeTrack === 'exhaust'}
-					onclick={() => (activeTrack = 'exhaust')}
-					class="relative z-10 cursor-pointer rounded-full px-4 py-2 text-sm font-medium transition-[color] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] {activeTrack ===
-					'exhaust'
-						? 'text-ink'
-						: 'text-ink-muted hover:text-ink'}"
+			<div class="relative flex flex-col gap-6 border-b border-obsidian-border pb-7 md:flex-row md:items-end md:justify-between">
+				<h2
+					class="max-w-xl font-display text-[clamp(1.8rem,3.4vw,2.65rem)] font-bold leading-[1.08] tracking-[-0.03em] text-obsidian-ink"
 				>
-					{content.tracks.exhaust.tabLabel}
-				</button>
-				<button
-					type="button"
-					role="tab"
-					aria-selected={activeTrack === 'studio'}
-					onclick={() => (activeTrack = 'studio')}
-					class="relative z-10 cursor-pointer rounded-full px-4 py-2 text-sm font-medium transition-[color] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] {activeTrack ===
-					'studio'
-						? 'text-ink'
-						: 'text-ink-muted hover:text-ink'}"
-				>
-					{content.tracks.studio.tabLabel}
-				</button>
-			</div>
-		</div>
+					{content.tracksLead}
+					<span class="text-accent">{content.tracksHighlight}</span>
+				</h2>
 
-		<div class="mt-10 grid gap-10 lg:grid-cols-12 lg:items-center">
-			<div
-				use:reveal={60}
-				class="relative aspect-[4/3] overflow-hidden rounded-3xl border border-border/80 bg-canvas lg:col-span-7"
-			>
-				{#each Object.values(content.tracks) as track (track.id)}
-					{@const isActive = activeTrack === track.id}
-					<img
-						src={track.image}
-						alt={track.alt}
-						aria-hidden={!isActive}
-						class="absolute inset-0 h-full w-full object-cover transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {isActive
-							? 'opacity-100 scale-100'
-							: 'pointer-events-none opacity-0 scale-[1.03]'}"
-					/>
-				{/each}
+				<div
+					role="tablist"
+					aria-label={content.tracksAria}
+					class="relative grid w-full max-w-sm grid-cols-2 rounded-full border border-obsidian-border bg-obsidian-alt p-1"
+				>
+					<span
+						aria-hidden="true"
+						class="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-accent transition-[transform] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)]"
+						style:transform="translateX({activeTrack === 'exhaust' ? '0%' : '100%'})"
+					></span>
+
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeTrack === 'exhaust'}
+						onclick={() => (activeTrack = 'exhaust')}
+						class="relative z-10 cursor-pointer rounded-full px-4 py-2 text-sm font-semibold transition-[color] duration-180 {activeTrack ===
+						'exhaust'
+							? 'text-accent-ink'
+							: 'text-obsidian-muted hover:text-obsidian-ink'}"
+					>
+						{content.tracks.exhaust.tabLabel}
+					</button>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeTrack === 'studio'}
+						onclick={() => (activeTrack = 'studio')}
+						class="relative z-10 cursor-pointer rounded-full px-4 py-2 text-sm font-semibold transition-[color] duration-180 {activeTrack ===
+						'studio'
+							? 'text-accent-ink'
+							: 'text-obsidian-muted hover:text-obsidian-ink'}"
+					>
+						{content.tracks.studio.tabLabel}
+					</button>
+				</div>
 			</div>
 
-			<div use:reveal={120} class="lg:col-span-5">
-				<h3 class="text-base font-semibold leading-snug text-ink">
-					{currentTrack.title}
-				</h3>
-				<p class="mt-3 max-w-[46ch] text-base leading-relaxed text-ink-muted">
-					{currentTrack.description}
-				</p>
+			<div class="relative mt-8 grid gap-8 lg:grid-cols-12 lg:items-center">
+				<div class="space-y-4 lg:col-span-4">
+					<h3 class="font-display text-lg font-bold leading-snug text-obsidian-ink">
+						{currentTrack.title}
+					</h3>
+					<p class="text-base leading-relaxed text-obsidian-muted">
+						{currentTrack.description}
+					</p>
+					<div class="pt-2">
+						<a
+							href={currentTrack.href}
+							class="inline-flex items-center gap-2.5 rounded-full bg-accent px-6 py-3 text-base font-semibold text-accent-ink transition-[background-color,transform] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-accent-hover active:scale-[0.98]"
+						>
+							<span>{currentTrack.ctaLabel}</span>
+							<span aria-hidden="true">&rarr;</span>
+						</a>
+					</div>
+				</div>
 
-				<dl class="mt-7 border-b border-border">
-					{#each currentTrack.specs as spec (spec.label)}
-						<div class="flex items-baseline justify-between gap-4 border-t border-border py-3.5 text-sm">
-							<dt class="text-ink-muted">{spec.label}</dt>
-							<dd class="text-right font-medium text-ink {spec.tabular ? 'tabular-nums' : ''}">
+				<div class="relative aspect-[4/3] overflow-hidden rounded-2xl border border-obsidian-border bg-obsidian-alt lg:col-span-5">
+					{#each Object.values(content.tracks) as track (track.id)}
+						{@const isActive = activeTrack === track.id}
+						<img
+							src={track.image}
+							alt={track.alt}
+							aria-hidden={!isActive}
+							class="absolute inset-0 h-full w-full object-cover transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {isActive
+								? 'opacity-100 scale-100'
+								: 'pointer-events-none opacity-0 scale-[1.03]'}"
+						/>
+					{/each}
+				</div>
+
+				<dl class="space-y-5 border-t border-obsidian-border pt-6 lg:col-span-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-7">
+					{#each currentTrack.specs as spec, idx (spec.label)}
+						<div class={idx > 0 ? 'border-t border-obsidian-border pt-4' : ''}>
+							<dt class="text-sm text-obsidian-muted">{spec.label}</dt>
+							<dd
+								class="mt-1 font-display font-bold {spec.highlight
+									? 'text-lg text-accent'
+									: 'text-base text-obsidian-ink'} {spec.tabular ? 'tabular-nums' : ''}"
+							>
 								{spec.value}
 							</dd>
 						</div>
 					{/each}
 				</dl>
-
-				<div class="mt-8">
-					<a
-						href={currentTrack.href}
-						class="inline-flex items-center justify-center rounded-full bg-accent px-6 py-3 text-base font-semibold text-accent-ink transition-[background-color,color,transform] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-accent-hover active:scale-[0.98]"
-					>
-						{currentTrack.ctaLabel}
-					</a>
-				</div>
 			</div>
 		</div>
 	</div>
 </section>
 
+<!-- ASYMMETRIC PACKAGING SPLIT: Left Controls & Specs + Right Wide Presentation Frame -->
 <section
 	id="kemasan"
-	class="scroll-mt-16 border-t border-border bg-canvas py-20 transition-[background-color,border-color] duration-200 sm:py-28"
+	class="scroll-mt-16 border-t border-border bg-surface py-20 transition-[background-color,border-color] duration-200 sm:py-24"
 >
 	<div class="mx-auto max-w-6xl px-5 sm:px-8">
-		<div use:reveal={0} class="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-			<div>
+		<div class="grid gap-10 lg:grid-cols-12 lg:items-center">
+			<div use:reveal={0} class="space-y-6 lg:col-span-5">
 				<h2
-					class="max-w-xl text-[clamp(1.75rem,3.2vw,2.5rem)] font-semibold leading-[1.12] tracking-[-0.03em] text-ink"
+					class="font-display text-[clamp(1.8rem,3.2vw,2.55rem)] font-bold leading-[1.1] tracking-[-0.03em] text-ink"
 				>
 					{content.packagingHeading}
 				</h2>
-				<p class="mt-4 max-w-[58ch] text-base leading-relaxed text-ink-muted">
+				<p class="text-base leading-relaxed text-ink-muted">
 					{content.packagingIntro}
 				</p>
+
+				<div
+					role="tablist"
+					aria-label={content.packagingAria}
+					class="relative grid w-full grid-cols-3 rounded-full border border-border bg-surface-alt p-1"
+				>
+					<span
+						aria-hidden="true"
+						class="pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-obsidian transition-[transform] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)]"
+						style:transform="translateX({activePackagingIndex * 100}%)"
+					></span>
+
+					{#each content.packagingOptions as option (option.id)}
+						{@const isSelected = activePackaging === option.id}
+						<button
+							type="button"
+							role="tab"
+							aria-selected={isSelected}
+							onclick={() => (activePackaging = option.id)}
+							class="relative z-10 cursor-pointer rounded-full px-2 py-2 text-sm font-semibold transition-[color] duration-180 {isSelected
+								? 'text-accent'
+								: 'text-ink-muted hover:text-ink'}"
+						>
+							{option.tabLabel}
+						</button>
+					{/each}
+				</div>
+
+				<div class="space-y-4 border-t border-border pt-5">
+					<div>
+						<h3 class="text-base font-semibold text-ink">{currentPackaging.summaryTitle}</h3>
+						<p class="mt-1 text-sm leading-relaxed text-ink-muted">
+							{currentPackaging.summaryDetail}
+						</p>
+					</div>
+					<div class="border-t border-border pt-4">
+						<h3 class="text-base font-semibold text-ink">{currentPackaging.cratingTitle}</h3>
+						<p class="mt-1 text-sm leading-relaxed text-ink-muted">
+							{currentPackaging.cratingDetail}
+						</p>
+					</div>
+					<div class="flex items-baseline justify-between border-t border-border pt-4">
+						<span class="text-sm font-medium text-ink-muted">{currentPackaging.feeLabel}</span>
+						<span class="font-display text-lg font-bold text-ink tabular-nums">
+							{currentPackaging.feeValue}
+						</span>
+					</div>
+				</div>
 			</div>
 
 			<div
-				role="tablist"
-				aria-label={content.packagingAria}
-				class="relative grid w-full max-w-md grid-cols-3 rounded-full border border-border/80 bg-surface-alt p-1"
+				use:reveal={80}
+				class="relative aspect-[16/10] overflow-hidden rounded-3xl border border-border bg-canvas lg:col-span-7"
 			>
-				<span
-					aria-hidden="true"
-					class="pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full border border-border/80 bg-surface shadow-sm transition-[transform] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)]"
-					style:transform="translateX({activePackagingIndex * 100}%)"
-				></span>
-
 				{#each content.packagingOptions as option (option.id)}
-					{@const isSelected = activePackaging === option.id}
-					<button
-						type="button"
-						role="tab"
-						aria-selected={isSelected}
-						onclick={() => (activePackaging = option.id)}
-						class="relative z-10 cursor-pointer rounded-full px-2 py-2 text-[13px] font-medium transition-[color] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-3 sm:text-sm {isSelected
-							? 'text-ink'
-							: 'text-ink-muted hover:text-ink'}"
-					>
-						{option.tabLabel}
-					</button>
+					{@const isActive = activePackaging === option.id}
+					<img
+						src={option.image}
+						alt={option.alt}
+						aria-hidden={!isActive}
+						class="absolute inset-0 h-full w-full object-cover transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {isActive
+							? 'opacity-100 scale-100'
+							: 'pointer-events-none opacity-0 scale-[1.025]'}"
+					/>
 				{/each}
 			</div>
 		</div>
-
-		<div
-			use:reveal={80}
-			class="relative mt-8 aspect-[16/9] overflow-hidden rounded-3xl border border-border/80 bg-surface"
-		>
-			{#each content.packagingOptions as option (option.id)}
-				{@const isActive = activePackaging === option.id}
-				<img
-					src={option.image}
-					alt={option.alt}
-					aria-hidden={!isActive}
-					class="absolute inset-0 h-full w-full object-cover transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {isActive
-						? 'opacity-100 scale-100'
-						: 'pointer-events-none opacity-0 scale-[1.025]'}"
-				/>
-			{/each}
-		</div>
-
-		<div class="mt-8 grid gap-6 border-t border-border pt-6 sm:grid-cols-3">
-			<div>
-				<h3 class="text-base font-semibold text-ink">{currentPackaging.summaryTitle}</h3>
-				<p class="mt-1.5 text-sm leading-relaxed text-ink-muted">
-					{currentPackaging.summaryDetail}
-				</p>
-			</div>
-			<div>
-				<h3 class="text-base font-semibold text-ink">{currentPackaging.cratingTitle}</h3>
-				<p class="mt-1.5 text-sm leading-relaxed text-ink-muted">
-					{currentPackaging.cratingDetail}
-				</p>
-			</div>
-			<div>
-				<h3 class="text-base font-semibold text-ink">{currentPackaging.feeLabel}</h3>
-				<p class="mt-1.5 text-base font-semibold tabular-nums text-ink">
-					{currentPackaging.feeValue}
-				</p>
-			</div>
-		</div>
 	</div>
 </section>
 
+<!-- HORIZONTAL 4-STEP WORKFLOW: Genuine 1-4 Sequence with Obsidian Markers & Connecting Lines -->
 <section
 	id="alur-kerja"
-	class="scroll-mt-16 border-t border-border bg-surface py-20 transition-[background-color,border-color] duration-200 sm:py-28"
+	class="scroll-mt-16 border-t border-border bg-canvas py-20 transition-[background-color,border-color] duration-200 sm:py-24"
 >
 	<div class="mx-auto max-w-6xl px-5 sm:px-8">
-		<h2
-			use:reveal={0}
-			class="max-w-xl text-[clamp(1.75rem,3.2vw,2.5rem)] font-semibold leading-[1.12] tracking-[-0.03em] text-ink"
-		>
-			{content.workflowHeading}
-		</h2>
+		<div use:reveal={0} class="grid gap-8 lg:grid-cols-12 lg:items-center">
+			<div class="space-y-3 lg:col-span-5">
+				<h2
+					class="font-display text-[clamp(1.8rem,3.2vw,2.55rem)] font-bold leading-[1.1] tracking-[-0.03em] text-ink"
+				>
+					{content.workflowHeading}
+				</h2>
+				<p class="text-base leading-relaxed text-ink-muted">
+					{content.workflowIntro}
+				</p>
+			</div>
 
-		<div
-			use:reveal={70}
-			class="mt-10 aspect-[16/9] overflow-hidden rounded-3xl border border-border/80 bg-canvas"
-		>
-			<img
-				src="/images/workshop-qc-craft.png"
-				alt={content.workflowImageAlt}
-				class="h-full w-full object-cover"
-			/>
+			<div class="aspect-[16/9] overflow-hidden rounded-3xl border border-border bg-surface lg:col-span-7">
+				<img
+					src="/images/workshop-qc-craft.png"
+					alt={content.workflowImageAlt}
+					class="h-full w-full object-cover"
+				/>
+			</div>
 		</div>
 
-		<div class="mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+		<ol class="mt-14 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
 			{#each content.workflowSteps as step, index (step.title)}
-				<div use:reveal={index * 70} class="border-t border-border pt-5">
-					<h3 class="text-base font-semibold text-ink">{step.title}</h3>
-					<p class="mt-2 text-sm leading-relaxed text-ink-muted">{step.body}</p>
-				</div>
+				<li use:reveal={index * 65} class="relative">
+					<div class="flex items-center gap-3">
+						<span
+							class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-obsidian font-display text-sm font-bold text-accent tabular-nums"
+						>
+							{index + 1}
+						</span>
+						{#if index < content.workflowSteps.length - 1}
+							<span aria-hidden="true" class="h-px flex-1 bg-border"></span>
+							<span aria-hidden="true" class="hidden text-sm text-ink-muted lg:inline">&rarr;</span>
+						{:else}
+							<span aria-hidden="true" class="h-px flex-1 bg-accent-border"></span>
+						{/if}
+					</div>
+					<h3 class="mt-4 font-display text-lg font-bold text-ink">{step.title}</h3>
+					<p class="mt-1.5 text-sm leading-relaxed text-ink-muted">{step.body}</p>
+				</li>
 			{/each}
-		</div>
+		</ol>
 	</div>
 </section>
 
-<section class="border-t border-border bg-canvas py-20 transition-[background-color,border-color] duration-200">
-	<div class="mx-auto max-w-6xl px-5 sm:px-8">
-		<h2
+<!-- OBSIDIAN HORIZON CALLOUT BANNER -->
+<section class="bg-canvas pb-16 sm:pb-22">
+	<div class="mx-auto max-w-6xl px-4 sm:px-8">
+		<div
 			use:reveal={0}
-			class="max-w-xl text-[clamp(1.75rem,3.2vw,2.5rem)] font-semibold leading-[1.12] tracking-[-0.03em] text-ink"
+			class="relative flex flex-col items-start justify-between gap-6 overflow-hidden rounded-3xl border border-obsidian-border bg-obsidian px-7 py-10 text-obsidian-ink sm:flex-row sm:items-center sm:px-12 sm:py-12"
 		>
-			{content.closingHeading}
-		</h2>
+			<div
+				aria-hidden="true"
+				class="pointer-events-none absolute -right-16 -bottom-20 h-64 w-64 rounded-full bg-accent/20 blur-2xl"
+			></div>
 
-		<div use:reveal={80} class="mt-10 border-b border-border">
-			{#each content.closingLinks as item (item.href)}
-				<a
-					href={item.href}
-					class="group flex items-center justify-between gap-4 border-t border-border py-6 transition-[border-color] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent"
-				>
-					<div>
-						<h3
-							class="text-base font-semibold text-ink transition-[color] duration-180 group-hover:text-accent"
-						>
-							{item.title}
-						</h3>
-						<p class="mt-1 text-sm tabular-nums text-ink-muted">{item.price}</p>
-					</div>
-					<span
-						aria-hidden="true"
-						class="text-base font-medium text-ink-muted transition-[transform,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-1 group-hover:text-accent"
-					>
-						&rarr;
-					</span>
-				</a>
-			{/each}
+			<h2
+				class="relative max-w-xl font-display text-[clamp(1.7rem,3.1vw,2.4rem)] font-bold leading-[1.1] tracking-[-0.03em] text-obsidian-ink"
+			>
+				{content.closingLead}
+				<span class="text-accent">{content.closingHighlight}</span>
+			</h2>
+
+			<a
+				href="/exhaust"
+				class="relative inline-flex shrink-0 items-center gap-2.5 rounded-full bg-accent px-7 py-3.5 text-base font-semibold text-accent-ink transition-[background-color,transform] duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-accent-hover active:scale-[0.98]"
+			>
+				<span>{content.closingCta}</span>
+				<span aria-hidden="true">&rarr;</span>
+			</a>
 		</div>
 	</div>
 </section>

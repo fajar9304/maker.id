@@ -2,6 +2,8 @@ export type ProductCategory = 'exhaust' | 'engraving';
 
 export type PackagingType = 'plain' | 'maker_branded' | 'custom_branded';
 
+export type ExhaustScope = 'full_assembly' | 'silencer_only' | 'header_only' | 'heat_shield_only';
+
 export type ExhaustTier = 'standar_racing' | 'full_system_racing';
 
 export type ExhaustFinish =
@@ -32,6 +34,7 @@ export type BracketType = 'welded_tab' | 'matic_arm' | 'strap_clamp';
 export type SoundProfile = 'bass_adem' | 'bass_padat' | 'garing_racing';
 
 export interface ExhaustParts {
+	scope?: ExhaustScope;
 	tier: ExhaustTier;
 	header_type: HeaderType;
 	header_finish: ExhaustFinish;
@@ -136,24 +139,11 @@ export function exhaustTierBasePriceIdr(tier: ExhaustTier): number {
 	return tier === 'standar_racing' ? 290_000 : 850_000;
 }
 
-export function calcExhaustAddonIdr(parts: ExhaustParts, hasEngraving: boolean): number {
-	const headerDelta =
-		parts.tier === 'standar_racing'
-			? parts.header_type === 'pie_cut_tig'
-				? 240_000
-				: 0
-			: parts.header_type === 'pie_cut_tig'
-				? 380_000
-				: parts.header_type === 'bending_standard'
-					? 220_000
-					: 0;
-	const headerFinishDelta: Record<ExhaustFinish, number> = {
-		silver_metallic: 0,
-		black_matte: 50_000,
-		black_gloss: 60_000,
-		titanium_burn: 120_000,
-		carbon_look: 0
-	};
+export function exhaustRequiresWoodCrating(parts: ExhaustParts): boolean {
+	return (parts.scope ?? 'full_assembly') !== 'heat_shield_only';
+}
+
+function calcSilencerAddonsIdr(parts: ExhaustParts, hasEngraving: boolean): number {
 	const silencerShapeDelta: Record<SilencerShape, number> = {
 		round: 0,
 		oval: 65_000,
@@ -200,13 +190,10 @@ export function calcExhaustAddonIdr(parts: ExhaustParts, hasEngraving: boolean):
 	};
 
 	const lengthDelta = parts.silencer_length_cm >= 34 ? 45_000 : 0;
-	const hFinish = parts.header_type === 'slip_on' ? 0 : headerFinishDelta[parts.header_finish];
 	const capFinish =
 		parts.end_cap_type === 'carbon_tip' ? 0 : endCapFinishDelta[parts.end_cap_finish];
 
 	return (
-		headerDelta +
-		hFinish +
 		silencerShapeDelta[parts.silencer_shape] +
 		lengthDelta +
 		silencerFinishDelta[parts.silencer_finish] +
@@ -217,6 +204,67 @@ export function calcExhaustAddonIdr(parts: ExhaustParts, hasEngraving: boolean):
 		bracketDelta[parts.bracket_type] +
 		(hasEngraving ? 50_000 : 0)
 	);
+}
+
+export function calcExhaustAddonIdr(parts: ExhaustParts, hasEngraving: boolean): number {
+	const headerDelta =
+		parts.tier === 'standar_racing'
+			? parts.header_type === 'pie_cut_tig'
+				? 240_000
+				: 0
+			: parts.header_type === 'pie_cut_tig'
+				? 380_000
+				: parts.header_type === 'bending_standard'
+					? 220_000
+					: 0;
+	const headerFinishDelta: Record<ExhaustFinish, number> = {
+		silver_metallic: 0,
+		black_matte: 50_000,
+		black_gloss: 60_000,
+		titanium_burn: 120_000,
+		carbon_look: 0
+	};
+	const hFinish = parts.header_type === 'slip_on' ? 0 : headerFinishDelta[parts.header_finish];
+	return headerDelta + hFinish + calcSilencerAddonsIdr(parts, hasEngraving);
+}
+
+export function calcExhaustUnitPriceIdr(parts: ExhaustParts, hasEngraving: boolean): number {
+	const scope = parts.scope ?? 'full_assembly';
+	const headerFinishDelta: Record<ExhaustFinish, number> = {
+		silver_metallic: 0,
+		black_matte: 50_000,
+		black_gloss: 60_000,
+		titanium_burn: 120_000,
+		carbon_look: 0
+	};
+
+	if (scope === 'full_assembly') {
+		return exhaustTierBasePriceIdr(parts.tier) + calcExhaustAddonIdr(parts, hasEngraving);
+	}
+	if (scope === 'silencer_only') {
+		const baseSilencer = parts.tier === 'standar_racing' ? 210_000 : 520_000;
+		return baseSilencer + calcSilencerAddonsIdr(parts, hasEngraving);
+	}
+	if (scope === 'header_only') {
+		const effectiveHeader = parts.header_type === 'slip_on' ? 'bending_standard' : parts.header_type;
+		const baseHeader =
+			parts.tier === 'standar_racing'
+				? effectiveHeader === 'pie_cut_tig'
+					? 340_000
+					: 165_000
+				: effectiveHeader === 'pie_cut_tig'
+					? 460_000
+					: 240_000;
+		return baseHeader + headerFinishDelta[parts.header_finish];
+	}
+	const effectiveShield = parts.heat_shield === 'none' ? 'silver_metallic' : parts.heat_shield;
+	const baseShield =
+		effectiveShield === 'oem_cover'
+			? 85_000
+			: effectiveShield === 'carbon_look'
+				? 165_000
+				: 125_000;
+	return baseShield + (hasEngraving ? 50_000 : 0);
 }
 
 export function calcStoneAddonIdr(shape: StoneShape, fill: EngravingFill): number {

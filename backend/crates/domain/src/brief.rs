@@ -3,6 +3,16 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+pub enum ExhaustScope {
+    #[default]
+    FullAssembly,
+    SilencerOnly,
+    HeaderOnly,
+    HeatShieldOnly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
 pub enum ExhaustTier {
     #[default]
     StandarRacing,
@@ -88,9 +98,11 @@ pub enum BracketType {
     StrapClamp,
 }
 
-/// Konfigurasi modular bagian knalpot (tier, leher angsa, tabung silincer, tutup, sarangan, tameng, bracket, dan finishing).
+/// Konfigurasi modular bagian knalpot (cakupan utuh/part, tier, leher angsa, tabung silincer, tutup, sarangan, tameng, bracket, dan finishing).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExhaustParts {
+    #[serde(default)]
+    pub scope: ExhaustScope,
     #[serde(default)]
     pub tier: ExhaustTier,
     #[serde(default)]
@@ -99,6 +111,7 @@ pub struct ExhaustParts {
     pub header_finish: ExhaustFinish,
     #[serde(default)]
     pub silencer_shape: SilencerShape,
+    #[serde(default = "default_silencer_length_cm")]
     pub silencer_length_cm: u16,
     #[serde(default)]
     pub silencer_finish: ExhaustFinish,
@@ -114,44 +127,74 @@ pub struct ExhaustParts {
     pub bracket_type: BracketType,
 }
 
+fn default_silencer_length_cm() -> u16 {
+    28
+}
+
 impl ExhaustParts {
+    pub fn requires_mandatory_wood_crating(&self) -> bool {
+        self.scope != ExhaustScope::HeatShieldOnly
+    }
+
     pub fn validate(&self) -> Result<(), DomainError> {
-        if !(18..=45).contains(&self.silencer_length_cm) {
-            return Err(DomainError::Validation(
-                "panjang tabung silincer harus antara 18–45 cm".to_string(),
-            ));
-        }
-        if self.header_type != HeaderType::SlipOn && self.header_finish == ExhaustFinish::CarbonLook
-        {
-            return Err(DomainError::Validation(
-                "finishing carbon tidak tersedia untuk leher angsa karena suhu tinggi".to_string(),
-            ));
+        match self.scope {
+            ExhaustScope::FullAssembly => {
+                if !(18..=45).contains(&self.silencer_length_cm) {
+                    return Err(DomainError::Validation(
+                        "panjang tabung silincer harus antara 18-45 cm".to_string(),
+                    ));
+                }
+                if self.header_type != HeaderType::SlipOn
+                    && self.header_finish == ExhaustFinish::CarbonLook
+                {
+                    return Err(DomainError::Validation(
+                        "finishing carbon tidak tersedia untuk leher angsa karena suhu tinggi"
+                            .to_string(),
+                    ));
+                }
+            }
+            ExhaustScope::SilencerOnly => {
+                if !(18..=45).contains(&self.silencer_length_cm) {
+                    return Err(DomainError::Validation(
+                        "panjang tabung silincer harus antara 18-45 cm".to_string(),
+                    ));
+                }
+            }
+            ExhaustScope::HeaderOnly => {
+                if self.header_type == HeaderType::SlipOn {
+                    return Err(DomainError::Validation(
+                        "pesanan leher angsa wajib memilih tipe bending atau pie-cut TIG"
+                            .to_string(),
+                    ));
+                }
+                if self.header_finish == ExhaustFinish::CarbonLook {
+                    return Err(DomainError::Validation(
+                        "finishing carbon tidak tersedia untuk leher angsa karena suhu tinggi"
+                            .to_string(),
+                    ));
+                }
+            }
+            ExhaustScope::HeatShieldOnly => {
+                if self.heat_shield == HeatShieldType::None {
+                    return Err(DomainError::Validation(
+                        "pesanan tameng knalpot wajib memilih model tameng atau cover".to_string(),
+                    ));
+                }
+            }
         }
         Ok(())
     }
 
-    /// Menghitung selisih harga tambahan (Rupiah penuh `i64`) dari kombinasi part & finishing.
-    pub fn addon_price_idr(&self, has_engraving: bool) -> Result<i64, DomainError> {
-        self.validate()?;
+    fn header_finish_delta(&self) -> i64 {
+        match self.header_finish {
+            ExhaustFinish::SilverMetallic | ExhaustFinish::CarbonLook => 0,
+            ExhaustFinish::BlackMatte => 50_000,
+            ExhaustFinish::BlackGloss => 60_000,
+            ExhaustFinish::TitaniumBurn => 120_000,
+        }
+    }
 
-        let header_delta: i64 = match (self.tier, self.header_type) {
-            (ExhaustTier::StandarRacing, HeaderType::SlipOn) => 0,
-            (ExhaustTier::StandarRacing, HeaderType::BendingStandard) => 0,
-            (ExhaustTier::StandarRacing, HeaderType::PieCutTig) => 240_000,
-            (ExhaustTier::FullSystemRacing, HeaderType::SlipOn) => 0,
-            (ExhaustTier::FullSystemRacing, HeaderType::BendingStandard) => 220_000,
-            (ExhaustTier::FullSystemRacing, HeaderType::PieCutTig) => 380_000,
-        };
-        let header_finish_delta: i64 = if self.header_type == HeaderType::SlipOn {
-            0
-        } else {
-            match self.header_finish {
-                ExhaustFinish::SilverMetallic | ExhaustFinish::CarbonLook => 0,
-                ExhaustFinish::BlackMatte => 50_000,
-                ExhaustFinish::BlackGloss => 60_000,
-                ExhaustFinish::TitaniumBurn => 120_000,
-            }
-        };
+    fn silencer_addons_idr(&self, has_engraving: bool) -> Result<i64, DomainError> {
         let silencer_shape_delta: i64 = match self.silencer_shape {
             SilencerShape::Round => 0,
             SilencerShape::Oval => 65_000,
@@ -207,8 +250,6 @@ impl ExhaustParts {
         let engraving_delta: i64 = if has_engraving { 50_000 } else { 0 };
 
         [
-            header_delta,
-            header_finish_delta,
             silencer_shape_delta,
             silencer_length_delta,
             silencer_finish_delta,
@@ -223,6 +264,87 @@ impl ExhaustParts {
         .try_fold(0_i64, |acc, v| {
             acc.checked_add(v).ok_or(DomainError::ArithmeticOverflow)
         })
+    }
+
+    /// Menghitung selisih harga tambahan (Rupiah penuh `i64`) untuk rakitan knalpot utuh.
+    pub fn addon_price_idr(&self, has_engraving: bool) -> Result<i64, DomainError> {
+        self.validate()?;
+
+        let header_delta: i64 = match (self.tier, self.header_type) {
+            (ExhaustTier::StandarRacing, HeaderType::SlipOn) => 0,
+            (ExhaustTier::StandarRacing, HeaderType::BendingStandard) => 0,
+            (ExhaustTier::StandarRacing, HeaderType::PieCutTig) => 240_000,
+            (ExhaustTier::FullSystemRacing, HeaderType::SlipOn) => 0,
+            (ExhaustTier::FullSystemRacing, HeaderType::BendingStandard) => 220_000,
+            (ExhaustTier::FullSystemRacing, HeaderType::PieCutTig) => 380_000,
+        };
+        let header_finish_delta: i64 = if self.header_type == HeaderType::SlipOn {
+            0
+        } else {
+            self.header_finish_delta()
+        };
+
+        let silencer_total = self.silencer_addons_idr(has_engraving)?;
+        header_delta
+            .checked_add(header_finish_delta)
+            .and_then(|v| v.checked_add(silencer_total))
+            .ok_or(DomainError::ArithmeticOverflow)
+    }
+
+    /// Menghitung harga satuan efektif (`i64` IDR) baik untuk knalpot utuh maupun custom part eceran.
+    pub fn unit_price_idr(&self, has_engraving: bool) -> Result<i64, DomainError> {
+        self.validate()?;
+
+        match self.scope {
+            ExhaustScope::FullAssembly => self
+                .tier
+                .base_price_idr()
+                .checked_add(self.addon_price_idr(has_engraving)?)
+                .ok_or(DomainError::ArithmeticOverflow),
+            ExhaustScope::SilencerOnly => {
+                let base_silencer: i64 = match self.tier {
+                    ExhaustTier::StandarRacing => 210_000,
+                    ExhaustTier::FullSystemRacing => 520_000,
+                };
+                base_silencer
+                    .checked_add(self.silencer_addons_idr(has_engraving)?)
+                    .ok_or(DomainError::ArithmeticOverflow)
+            }
+            ExhaustScope::HeaderOnly => {
+                let base_header: i64 = match (self.tier, self.header_type) {
+                    (ExhaustTier::StandarRacing, HeaderType::BendingStandard) => 165_000,
+                    (ExhaustTier::StandarRacing, HeaderType::PieCutTig) => 340_000,
+                    (ExhaustTier::FullSystemRacing, HeaderType::BendingStandard) => 240_000,
+                    (ExhaustTier::FullSystemRacing, HeaderType::PieCutTig) => 460_000,
+                    (_, HeaderType::SlipOn) => {
+                        return Err(DomainError::Validation(
+                            "pesanan leher angsa wajib memilih tipe bending atau pie-cut TIG"
+                                .to_string(),
+                        ));
+                    }
+                };
+                base_header
+                    .checked_add(self.header_finish_delta())
+                    .ok_or(DomainError::ArithmeticOverflow)
+            }
+            ExhaustScope::HeatShieldOnly => {
+                let base_shield: i64 = match self.heat_shield {
+                    HeatShieldType::OemCover => 85_000,
+                    HeatShieldType::BlackMatte | HeatShieldType::SilverMetallic => 125_000,
+                    HeatShieldType::CarbonLook => 165_000,
+                    HeatShieldType::None => {
+                        return Err(DomainError::Validation(
+                            "pesanan tameng knalpot wajib memilih model tameng atau cover"
+                                .to_string(),
+                        ));
+                    }
+                };
+                let engraving_delta: i64 = if has_engraving { 50_000 } else { 0 };
+                base_shield
+                    .checked_add(engraving_delta)
+                    .ok_or(DomainError::ArithmeticOverflow)
+            }
+        }
     }
 }
 
@@ -376,6 +498,7 @@ mod tests {
     #[test]
     fn validates_exhaust_and_engraving_briefs() {
         let parts = ExhaustParts {
+            scope: ExhaustScope::FullAssembly,
             tier: ExhaustTier::FullSystemRacing,
             header_type: HeaderType::PieCutTig,
             header_finish: ExhaustFinish::SilverMetallic,
@@ -389,8 +512,10 @@ mod tests {
             bracket_type: BracketType::StrapClamp,
         };
         assert_eq!(parts.addon_price_idr(true).unwrap(), 850_000);
+        assert_eq!(parts.unit_price_idr(true).unwrap(), 1_700_000);
 
         let cms_parts = ExhaustParts {
+            scope: ExhaustScope::FullAssembly,
             tier: ExhaustTier::StandarRacing,
             header_type: HeaderType::BendingStandard,
             header_finish: ExhaustFinish::SilverMetallic,
@@ -404,10 +529,37 @@ mod tests {
             bracket_type: BracketType::MaticArm,
         };
         assert_eq!(cms_parts.addon_price_idr(false).unwrap(), 100_000);
-        assert_eq!(
-            ExhaustTier::StandarRacing.base_price_idr() + cms_parts.addon_price_idr(false).unwrap(),
-            390_000
-        );
+        assert_eq!(cms_parts.unit_price_idr(false).unwrap(), 390_000);
+
+        let silencer_only = ExhaustParts {
+            scope: ExhaustScope::SilencerOnly,
+            ..cms_parts.clone()
+        };
+        assert_eq!(silencer_only.unit_price_idr(false).unwrap(), 310_000);
+        assert!(silencer_only.requires_mandatory_wood_crating());
+
+        let header_only = ExhaustParts {
+            scope: ExhaustScope::HeaderOnly,
+            tier: ExhaustTier::StandarRacing,
+            header_type: HeaderType::PieCutTig,
+            header_finish: ExhaustFinish::TitaniumBurn,
+            ..cms_parts.clone()
+        };
+        assert_eq!(header_only.unit_price_idr(false).unwrap(), 460_000);
+
+        let invalid_header_only = ExhaustParts {
+            header_type: HeaderType::SlipOn,
+            ..header_only
+        };
+        assert!(invalid_header_only.unit_price_idr(false).is_err());
+
+        let shield_only = ExhaustParts {
+            scope: ExhaustScope::HeatShieldOnly,
+            heat_shield: HeatShieldType::SilverMetallic,
+            ..cms_parts
+        };
+        assert_eq!(shield_only.unit_price_idr(true).unwrap(), 175_000);
+        assert!(!shield_only.requires_mandatory_wood_crating());
 
         let exhaust = ExhaustBrief {
             vehicle_brand: "Yamaha".to_string(),
@@ -427,6 +579,7 @@ mod tests {
         assert!(exhaust.validate().is_ok());
 
         let invalid_carbon_header = ExhaustParts {
+            scope: ExhaustScope::FullAssembly,
             tier: ExhaustTier::StandarRacing,
             header_type: HeaderType::BendingStandard,
             header_finish: ExhaustFinish::CarbonLook,

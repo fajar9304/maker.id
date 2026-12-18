@@ -431,7 +431,7 @@
 							y: h / 2,
 							radiusX: w / 2 - marginPx,
 							radiusY: h / 2 - marginPx,
-							stroke: '#c2410c',
+							stroke: stoneMaterial === 'marmer_putih' ? '#4d7c0f' : '#9ef01a',
 							strokeWidth: 1,
 							dash: [6, 4]
 						})
@@ -449,7 +449,7 @@
 							x: w / 2,
 							y: h / 2,
 							radius: r - marginPx,
-							stroke: '#c2410c',
+							stroke: stoneMaterial === 'marmer_putih' ? '#4d7c0f' : '#9ef01a',
 							strokeWidth: 1,
 							dash: [6, 4]
 						})
@@ -469,7 +469,7 @@
 							y: marginPx,
 							width: w - marginPx * 2,
 							height: h - marginPx * 2,
-							stroke: '#c2410c',
+							stroke: stoneMaterial === 'marmer_putih' ? '#4d7c0f' : '#9ef01a',
 							strokeWidth: 1,
 							dash: [6, 4],
 							cornerRadius: 4
@@ -646,8 +646,11 @@
 <div class="space-y-6">
 	<div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
 		<div>
-			<h1 class="text-2xl font-bold tracking-[-0.03em] text-ink sm:text-3xl">
-				{isEn ? '2D-to-3D Stone Engraving Studio' : 'Studio Grafir Batu 2D ke 3D'}
+			<h1 class="font-display text-2xl font-bold tracking-[-0.03em] text-ink sm:text-3xl">
+				{isEn ? '2D-to-3D Stone' : 'Studio Grafir Batu'}
+				<span class="inline-block rounded-lg bg-accent px-2.5 py-0.5 text-accent-ink">
+					{isEn ? 'Engraving Studio' : '2D ke 3D'}
+				</span>
 			</h1>
 			<p class="mt-1 max-w-[65ch] text-base text-ink-muted">
 				{isEn
@@ -706,8 +709,8 @@
 				{/if}
 				<p class="mt-3 text-sm text-ink-muted">
 					{isEn
-						? 'Drag text inside the dashed copper safe zone. Changes project instantly onto the 3D stone above.'
-						: 'Geser teks di dalam garis putus-putus zona aman. Perubahan langsung terproyeksi ke batu 3D di atas.'}
+						? 'Drag text inside the dashed green safe zone. Changes project instantly onto the 3D stone above.'
+						: 'Geser teks di dalam garis putus-putus hijau zona aman. Perubahan langsung terproyeksi ke batu 3D di atas.'}
 				</p>
 			</div>
 		</div>
@@ -961,40 +964,41 @@
 				</div>
 			</div>
 
-			<div class="space-y-3 rounded-xl bg-surface-alt p-4">
+			<div class="space-y-3 rounded-2xl border border-obsidian-border bg-obsidian p-4 text-obsidian-ink">
 				<div class="space-y-1 text-sm tabular-nums">
-					<div class="flex justify-between text-ink-muted">
+					<div class="flex justify-between text-obsidian-muted">
 						<span>{isEn ? 'Stone + laser finish' : 'Batu + finishing grafir'}</span>
-						<span>{formatIdr(unitPriceIdr)} x {safeQty}</span>
+						<span class="text-obsidian-ink">{formatIdr(unitPriceIdr)} x {safeQty}</span>
 					</div>
 					{#if discountPct > 0}
-						<div class="flex justify-between text-ok">
+						<div class="flex justify-between text-accent">
 							<span>{isEn ? `Quantity discount (${discountPct}%)` : `Diskon kuantitas (${discountPct}%)`}</span>
 							<span>-{formatIdr(unitPriceIdr * safeQty - subtotalIdr)}</span>
 						</div>
 					{/if}
 					{#if packagingFeeIdr > 0}
-						<div class="flex justify-between text-ink-muted">
+						<div class="flex justify-between text-obsidian-muted">
 							<span>{isEn ? 'Custom branding packaging' : 'Kemasan custom branding'}</span>
-							<span>{formatIdr(packagingFeeIdr)}</span>
+							<span class="text-obsidian-ink">{formatIdr(packagingFeeIdr)}</span>
 						</div>
 					{/if}
-					<div class="flex justify-between text-ink-muted">
+					<div class="flex justify-between text-obsidian-muted">
 						<span>{isEn ? 'Mandatory wood crating' : 'Packing kayu wajib'}</span>
-						<span>{formatIdr(WOOD_CRATING_IDR)}</span>
+						<span class="text-obsidian-ink">{formatIdr(WOOD_CRATING_IDR)}</span>
 					</div>
 				</div>
 
-				<div class="flex items-center justify-between gap-4 border-t border-border pt-3">
+				<div class="flex items-center justify-between gap-4 border-t border-obsidian-border pt-3">
 					<div>
-						<div class="text-sm text-ink-muted">{isEn ? 'Estimated total' : 'Estimasi total'}</div>
-						<div class="text-lg font-bold text-ink tabular-nums">{formatIdr(totalIdr)}</div>
+						<div class="text-sm text-obsidian-muted">{isEn ? 'Estimated total' : 'Estimasi total'}</div>
+						<div class="font-display text-lg font-bold text-accent tabular-nums">{formatIdr(totalIdr)}</div>
 					</div>
 					<button
 						type="submit"
-						class="cursor-pointer rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink transition-[background-color] duration-150 hover:bg-accent-hover"
+						class="inline-flex cursor-pointer items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink transition-[background-color,transform] duration-150 hover:bg-accent-hover active:scale-[0.98]"
 					>
-						{isEn ? 'Review design & checkout' : 'Tinjau desain & checkout'}
+						<span>{isEn ? 'Review design & checkout' : 'Tinjau desain & checkout'}</span>
+						<span aria-hidden="true">&rarr;</span>
 					</button>
 				</div>
 			</div>

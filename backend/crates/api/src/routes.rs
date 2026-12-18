@@ -170,34 +170,33 @@ async fn estimate_pricing(
         0
     };
 
-    let addon_idr: i64 = match tpl.category {
+    let (effective_unit_price_idr, mandatory_wood_crating): (i64, bool) = match tpl.category {
         ProductCategory::Exhaust => match &req.exhaust_parts {
-            Some(parts) => parts.addon_price_idr(req.has_engraving)?,
+            Some(parts) => (
+                parts.unit_price_idr(req.has_engraving)?,
+                tpl.requires_wood_crating && parts.requires_mandatory_wood_crating(),
+            ),
             None => {
-                if req.has_engraving {
-                    50_000
-                } else {
-                    0
-                }
+                let engraving_delta = if req.has_engraving { 50_000 } else { 0 };
+                (
+                    tpl.retail_price_idr
+                        .checked_add(engraving_delta)
+                        .ok_or(DomainError::ArithmeticOverflow)?,
+                    tpl.requires_wood_crating,
+                )
             }
         },
         ProductCategory::Engraving => {
             let shape_delta = req.stone_shape.map_or(0, StoneShape::addon_price_idr);
             let fill_delta = req.engraving_fill.map_or(0, EngravingFill::addon_price_idr);
-            shape_delta
-                .checked_add(fill_delta)
-                .ok_or(DomainError::ArithmeticOverflow)?
+            let unit = tpl
+                .retail_price_idr
+                .checked_add(shape_delta)
+                .and_then(|v| v.checked_add(fill_delta))
+                .ok_or(DomainError::ArithmeticOverflow)?;
+            (unit, tpl.requires_wood_crating)
         }
     };
-
-    let base_unit_price_idr: i64 = match (tpl.category, &req.exhaust_parts) {
-        (ProductCategory::Exhaust, Some(parts)) => parts.tier.base_price_idr(),
-        _ => tpl.retail_price_idr,
-    };
-
-    let effective_unit_price_idr = base_unit_price_idr
-        .checked_add(addon_idr)
-        .ok_or(DomainError::ArithmeticOverflow)?;
 
     let out = estimate_price(PriceEstimateInput {
         unit_price_idr: effective_unit_price_idr,
@@ -205,7 +204,7 @@ async fn estimate_pricing(
         discount_pct,
         packaging_type: req.packaging_type,
         custom_branding_fee_idr: tpl.custom_branding_fee_idr,
-        requires_wood_crating: tpl.requires_wood_crating,
+        requires_wood_crating: mandatory_wood_crating,
         request_wood_crating: req.requires_wood_crating,
         wood_crating_fee_idr: tpl.wood_crating_fee_idr,
     })?;
@@ -368,6 +367,7 @@ mod tests {
             }
         });
         let res_carbon = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
@@ -379,5 +379,29 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res_carbon.status(), axum::http::StatusCode::BAD_REQUEST);
+
+        let shield_only_body = serde_json::json!({
+            "template_id": "11111111-1111-1111-1111-111111111111",
+            "qty": 1,
+            "packaging_type": "plain",
+            "requires_wood_crating": false,
+            "has_engraving": true,
+            "exhaust_parts": {
+                "scope": "heat_shield_only",
+                "heat_shield": "silver_metallic"
+            }
+        });
+        let res_shield = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/pricing/estimate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(shield_only_body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res_shield.status(), axum::http::StatusCode::OK);
     }
 }

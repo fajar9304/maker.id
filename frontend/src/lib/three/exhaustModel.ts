@@ -2,6 +2,7 @@ import type * as ThreeNS from 'three';
 import type { BaffleType, ExhaustFinish, ExhaustParts } from '$lib/types/api';
 
 export const HERO_SHOWCASE_EXHAUST_PARTS: ExhaustParts = {
+	scope: 'full_assembly',
 	tier: 'standar_racing',
 	header_type: 'bending_standard',
 	header_finish: 'silver_metallic',
@@ -525,6 +526,8 @@ export function buildModularExhaust(
 	const root = new THREE.Group();
 	const assembly = new THREE.Group();
 
+	const scope = cfg.scope ?? 'full_assembly';
+	const includeSilencer = scope === 'full_assembly' || scope === 'silencer_only';
 	const silencerLen = Math.max(1.52, Math.min(2.38, (cfg.silencer_length_cm / 28) * 1.96));
 	const halfLen = silencerLen * 0.5;
 	const barrelRadius = 0.285;
@@ -533,7 +536,11 @@ export function buildModularExhaust(
 	const scaleZ = cfg.silencer_shape === 'oval' ? 0.84 : 1.0;
 	const inletRadius = 0.112 + ((Math.max(38, Math.min(60, inletSizeMm)) - 38) / 22) * 0.036;
 
-	const hasShield = cfg.heat_shield !== 'none';
+	const effectiveHeatShield =
+		scope === 'heat_shield_only' && cfg.heat_shield === 'none'
+			? 'silver_metallic'
+			: cfg.heat_shield;
+	const hasShield = effectiveHeatShield !== 'none';
 	const silencerMat = createFinishMaterial(
 		THREE,
 		cfg.silencer_finish,
@@ -553,7 +560,8 @@ export function buildModularExhaust(
 	const weldMat = createWeldMaterial(THREE);
 	const hardwareMat = new THREE.MeshStandardMaterial({
 		color:
-			cfg.silencer_finish === 'black_matte' || cfg.silencer_finish === 'black_gloss'
+			includeSilencer &&
+			(cfg.silencer_finish === 'black_matte' || cfg.silencer_finish === 'black_gloss')
 				? 0x2a2e35
 				: 0xc5c9cf,
 		roughness: 0.3,
@@ -566,164 +574,222 @@ export function buildModularExhaust(
 		side: THREE.DoubleSide
 	});
 
-	// 1. SILENCER BARREL
-	const barrelGeo = new THREE.CylinderGeometry(
-		barrelRadius,
-		barrelRadius,
-		silencerLen,
-		radialSegs,
-		1,
-		true
-	);
-	barrelGeo.rotateY(Math.PI);
-	barrelGeo.rotateZ(-Math.PI / 2);
-	const barrelMesh = new THREE.Mesh(barrelGeo, silencerMat);
-	barrelMesh.scale.set(1, scaleY, scaleZ);
-	assembly.add(barrelMesh);
-
 	const coneLen = 0.34;
-	const inletConeX = -halfLen - coneLen * 0.5;
-	const coneGeo = new THREE.CylinderGeometry(
-		barrelRadius,
-		inletRadius,
-		coneLen,
-		radialSegs,
-		1,
-		false
-	);
-	coneGeo.rotateZ(-Math.PI / 2);
-	const coneMesh = new THREE.Mesh(coneGeo, headerMat);
-	coneMesh.position.x = inletConeX;
-	coneMesh.scale.set(1, scaleY, scaleZ);
-	assembly.add(coneMesh);
-
-	const frontSeamGeo = new THREE.TorusGeometry(barrelRadius + 0.004, 0.017, 16, radialSegs);
-	frontSeamGeo.rotateY(Math.PI / 2);
-	const frontSeam = new THREE.Mesh(frontSeamGeo, weldMat);
-	frontSeam.position.x = -halfLen;
-	frontSeam.scale.set(1, scaleY, scaleZ);
-	assembly.add(frontSeam);
-
-	const rearSeamGeo = new THREE.TorusGeometry(barrelRadius + 0.004, 0.017, 16, radialSegs);
-	rearSeamGeo.rotateY(Math.PI / 2);
-	const rearSeam = new THREE.Mesh(rearSeamGeo, weldMat);
-	rearSeam.position.x = halfLen;
-	rearSeam.scale.set(1, scaleY, scaleZ);
-	assembly.add(rearSeam);
-
 	const inletJointX = -halfLen - coneLen;
-	const hookGeo = new THREE.TorusGeometry(0.036, 0.009, 10, 20);
-	for (const side of [-1, 1]) {
-		const hook = new THREE.Mesh(hookGeo, hardwareMat);
-		hook.position.set(inletJointX + 0.05, side * (inletRadius + 0.03), 0);
-		assembly.add(hook);
+
+	if (includeSilencer) {
+		// 1. SILENCER BARREL
+		const barrelGeo = new THREE.CylinderGeometry(
+			barrelRadius,
+			barrelRadius,
+			silencerLen,
+			radialSegs,
+			1,
+			true
+		);
+		barrelGeo.rotateY(Math.PI);
+		barrelGeo.rotateZ(-Math.PI / 2);
+		const barrelMesh = new THREE.Mesh(barrelGeo, silencerMat);
+		barrelMesh.scale.set(1, scaleY, scaleZ);
+		assembly.add(barrelMesh);
+
+		const inletConeX = -halfLen - coneLen * 0.5;
+		const coneGeo = new THREE.CylinderGeometry(
+			barrelRadius,
+			inletRadius,
+			coneLen,
+			radialSegs,
+			1,
+			false
+		);
+		coneGeo.rotateZ(-Math.PI / 2);
+		const coneMesh = new THREE.Mesh(coneGeo, headerMat);
+		coneMesh.position.x = inletConeX;
+		coneMesh.scale.set(1, scaleY, scaleZ);
+		assembly.add(coneMesh);
+
+		const frontSeamGeo = new THREE.TorusGeometry(barrelRadius + 0.004, 0.017, 16, radialSegs);
+		frontSeamGeo.rotateY(Math.PI / 2);
+		const frontSeam = new THREE.Mesh(frontSeamGeo, weldMat);
+		frontSeam.position.x = -halfLen;
+		frontSeam.scale.set(1, scaleY, scaleZ);
+		assembly.add(frontSeam);
+
+		const rearSeamGeo = new THREE.TorusGeometry(barrelRadius + 0.004, 0.017, 16, radialSegs);
+		rearSeamGeo.rotateY(Math.PI / 2);
+		const rearSeam = new THREE.Mesh(rearSeamGeo, weldMat);
+		rearSeam.position.x = halfLen;
+		rearSeam.scale.set(1, scaleY, scaleZ);
+		assembly.add(rearSeam);
+
+		const hookGeo = new THREE.TorusGeometry(0.036, 0.009, 10, 20);
+		for (const side of [-1, 1]) {
+			const hook = new THREE.Mesh(hookGeo, hardwareMat);
+			hook.position.set(inletJointX + 0.05, side * (inletRadius + 0.03), 0);
+			assembly.add(hook);
+		}
 	}
 
 	// 2. HEADER / LEHER ANGSA
-	if (cfg.header_type === 'slip_on') {
-		const sleeveGeo = new THREE.CylinderGeometry(inletRadius, inletRadius, 0.24, 36, 1, true);
-		sleeveGeo.rotateZ(-Math.PI / 2);
-		const sleeve = new THREE.Mesh(sleeveGeo, headerMat);
-		sleeve.position.x = inletJointX - 0.12;
-		assembly.add(sleeve);
+	if (scope === 'full_assembly' || scope === 'silencer_only' || scope === 'header_only') {
+		const effectiveHeaderType =
+			scope === 'silencer_only'
+				? 'slip_on'
+				: scope === 'header_only' && cfg.header_type === 'slip_on'
+					? 'bending_standard'
+					: cfg.header_type;
 
-		const sleeveInside = new THREE.Mesh(
-			new THREE.CylinderGeometry(
-				inletRadius * 0.88,
-				inletRadius * 0.88,
-				0.24,
-				32,
-				1,
-				true
-			).rotateZ(-Math.PI / 2),
-			innerDarkMat
-		);
-		sleeveInside.position.x = inletJointX - 0.12;
-		assembly.add(sleeveInside);
-	} else {
-		const curvePoints = [
-			new THREE.Vector3(inletJointX, 0, 0),
-			new THREE.Vector3(inletJointX - 0.3, -0.11, 0.04),
-			new THREE.Vector3(inletJointX - 0.68, -0.36, 0.14),
-			new THREE.Vector3(inletJointX - 1.04, -0.4, 0.22),
-			new THREE.Vector3(inletJointX - 1.28, -0.18, 0.15),
-			new THREE.Vector3(inletJointX - 1.36, 0.18, 0.03)
-		];
-		const headerCurve = new THREE.CatmullRomCurve3(curvePoints);
+		if (effectiveHeaderType === 'slip_on') {
+			const sleeveGeo = new THREE.CylinderGeometry(inletRadius, inletRadius, 0.24, 36, 1, true);
+			sleeveGeo.rotateZ(-Math.PI / 2);
+			const sleeve = new THREE.Mesh(sleeveGeo, headerMat);
+			sleeve.position.x = inletJointX - 0.12;
+			assembly.add(sleeve);
 
-		if (cfg.header_type === 'bending_standard') {
-			const tubeGeo = new THREE.TubeGeometry(headerCurve, 56, inletRadius * 0.86, 28, false);
-			const tubeMesh = new THREE.Mesh(tubeGeo, headerMat);
-			assembly.add(tubeMesh);
+			const sleeveInside = new THREE.Mesh(
+				new THREE.CylinderGeometry(
+					inletRadius * 0.88,
+					inletRadius * 0.88,
+					0.24,
+					32,
+					1,
+					true
+				).rotateZ(-Math.PI / 2),
+				innerDarkMat
+			);
+			sleeveInside.position.x = inletJointX - 0.12;
+			assembly.add(sleeveInside);
 		} else {
-			const segCount = 11;
-			const pts = headerCurve.getSpacedPoints(segCount);
-			const upAxis = new THREE.Vector3(0, 1, 0);
-			for (let i = 0; i < segCount; i++) {
-				const a = pts[i];
-				const b = pts[i + 1];
-				const dir = new THREE.Vector3().subVectors(b, a);
-				const segLen = dir.length();
-				const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+			const curvePoints = [
+				new THREE.Vector3(inletJointX, 0, 0),
+				new THREE.Vector3(inletJointX - 0.3, -0.11, 0.04),
+				new THREE.Vector3(inletJointX - 0.68, -0.36, 0.14),
+				new THREE.Vector3(inletJointX - 1.04, -0.4, 0.22),
+				new THREE.Vector3(inletJointX - 1.28, -0.18, 0.15),
+				new THREE.Vector3(inletJointX - 1.36, 0.18, 0.03)
+			];
+			const headerCurve = new THREE.CatmullRomCurve3(curvePoints);
 
-				const segGeo = new THREE.CylinderGeometry(
-					inletRadius * 0.86,
-					inletRadius * 0.86,
-					segLen * 1.06,
-					28
-				);
-				const segMesh = new THREE.Mesh(segGeo, headerMat);
-				segMesh.position.copy(mid);
-				segMesh.quaternion.setFromUnitVectors(upAxis, dir.clone().normalize());
-				assembly.add(segMesh);
+			if (effectiveHeaderType === 'bending_standard') {
+				const tubeGeo = new THREE.TubeGeometry(headerCurve, 56, inletRadius * 0.86, 28, false);
+				const tubeMesh = new THREE.Mesh(tubeGeo, headerMat);
+				assembly.add(tubeMesh);
+			} else {
+				const segCount = 11;
+				const pts = headerCurve.getSpacedPoints(segCount);
+				const upAxis = new THREE.Vector3(0, 1, 0);
+				for (let i = 0; i < segCount; i++) {
+					const a = pts[i];
+					const b = pts[i + 1];
+					const dir = new THREE.Vector3().subVectors(b, a);
+					const segLen = dir.length();
+					const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
 
-				const ringGeo = new THREE.TorusGeometry(inletRadius * 0.88, 0.014, 12, 32);
-				const ringMesh = new THREE.Mesh(ringGeo, weldMat);
-				ringMesh.position.copy(b);
-				ringMesh.quaternion.setFromUnitVectors(
-					new THREE.Vector3(0, 0, 1),
-					dir.clone().normalize()
-				);
-				assembly.add(ringMesh);
+					const segGeo = new THREE.CylinderGeometry(
+						inletRadius * 0.86,
+						inletRadius * 0.86,
+						segLen * 1.06,
+						28
+					);
+					const segMesh = new THREE.Mesh(segGeo, headerMat);
+					segMesh.position.copy(mid);
+					segMesh.quaternion.setFromUnitVectors(upAxis, dir.clone().normalize());
+					assembly.add(segMesh);
+
+					const ringGeo = new THREE.TorusGeometry(inletRadius * 0.88, 0.014, 12, 32);
+					const ringMesh = new THREE.Mesh(ringGeo, weldMat);
+					ringMesh.position.copy(b);
+					ringMesh.quaternion.setFromUnitVectors(
+						new THREE.Vector3(0, 0, 1),
+						dir.clone().normalize()
+					);
+					assembly.add(ringMesh);
+				}
 			}
-		}
 
-		const endPt = headerCurve.getPoint(1);
-		const endTangent = headerCurve.getTangent(1).normalize();
-		const flangeShape = new THREE.Shape();
-		flangeShape.absellipse(
-			0,
-			0,
-			inletRadius * 1.75,
-			inletRadius * 1.12,
-			0,
-			Math.PI * 2,
-			false,
-			0
-		);
-		const centerHole = new THREE.Path();
-		centerHole.absarc(0, 0, inletRadius * 0.72, 0, Math.PI * 2, true);
-		flangeShape.holes.push(centerHole);
-		for (const sx of [-1, 1]) {
-			const boltHole = new THREE.Path();
-			boltHole.absarc(sx * inletRadius * 1.32, 0, 0.036, 0, Math.PI * 2, true);
-			flangeShape.holes.push(boltHole);
+			if (scope === 'header_only') {
+				// Finished slip-on collector outlet collar + weld seam + spring loops for standalone header order
+				const collectorLen = 0.22;
+				const collectorGeo = new THREE.CylinderGeometry(
+					inletRadius * 0.98,
+					inletRadius * 0.88,
+					collectorLen,
+					36,
+					1,
+					true
+				);
+				collectorGeo.rotateZ(-Math.PI / 2);
+				const collector = new THREE.Mesh(collectorGeo, headerMat);
+				collector.position.x = inletJointX + collectorLen * 0.5;
+				assembly.add(collector);
+
+				const collectorBore = new THREE.Mesh(
+					new THREE.CylinderGeometry(
+						inletRadius * 0.9,
+						inletRadius * 0.82,
+						collectorLen,
+						32,
+						1,
+						true
+					).rotateZ(-Math.PI / 2),
+					innerDarkMat
+				);
+				collectorBore.position.x = inletJointX + collectorLen * 0.5;
+				assembly.add(collectorBore);
+
+				const collectorWeld = new THREE.Mesh(
+					new THREE.TorusGeometry(inletRadius * 0.9, 0.013, 12, 32).rotateY(Math.PI / 2),
+					weldMat
+				);
+				collectorWeld.position.x = inletJointX;
+				assembly.add(collectorWeld);
+
+				const hookGeo = new THREE.TorusGeometry(0.032, 0.008, 10, 20);
+				for (const side of [-1, 1]) {
+					const hook = new THREE.Mesh(hookGeo, hardwareMat);
+					hook.position.set(inletJointX + 0.08, side * (inletRadius + 0.024), 0);
+					assembly.add(hook);
+				}
+			}
+
+			const endPt = headerCurve.getPoint(1);
+			const endTangent = headerCurve.getTangent(1).normalize();
+			const flangeShape = new THREE.Shape();
+			flangeShape.absellipse(
+				0,
+				0,
+				inletRadius * 1.75,
+				inletRadius * 1.12,
+				0,
+				Math.PI * 2,
+				false,
+				0
+			);
+			const centerHole = new THREE.Path();
+			centerHole.absarc(0, 0, inletRadius * 0.72, 0, Math.PI * 2, true);
+			flangeShape.holes.push(centerHole);
+			for (const sx of [-1, 1]) {
+				const boltHole = new THREE.Path();
+				boltHole.absarc(sx * inletRadius * 1.32, 0, 0.036, 0, Math.PI * 2, true);
+				flangeShape.holes.push(boltHole);
+			}
+			const flangeGeo = new THREE.ExtrudeGeometry(flangeShape, {
+				depth: 0.045,
+				bevelEnabled: true,
+				bevelThickness: 0.008,
+				bevelSize: 0.008,
+				bevelSegments: 2
+			});
+			flangeGeo.translate(0, 0, -0.022);
+			const flangeMesh = new THREE.Mesh(flangeGeo, hardwareMat);
+			flangeMesh.position.copy(endPt);
+			flangeMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), endTangent);
+			assembly.add(flangeMesh);
 		}
-		const flangeGeo = new THREE.ExtrudeGeometry(flangeShape, {
-			depth: 0.045,
-			bevelEnabled: true,
-			bevelThickness: 0.008,
-			bevelSize: 0.008,
-			bevelSegments: 2
-		});
-		flangeGeo.translate(0, 0, -0.022);
-		const flangeMesh = new THREE.Mesh(flangeGeo, hardwareMat);
-		flangeMesh.position.copy(endPt);
-		flangeMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), endTangent);
-		assembly.add(flangeMesh);
 	}
 
 	// 3. END-CAP / TUTUP BELAKANG
+	if (includeSilencer) {
 	let outletTipX = halfLen + 0.3;
 	const outletBoreR = 0.142;
 
@@ -954,14 +1020,15 @@ export function buildModularExhaust(
 		dbRing.position.x = outletTipX - 0.04;
 		assembly.add(dbRing);
 	}
+	}
 
 	// 3B. SIDE HEAT SHIELD / TAMENG KNALPOT
-	if (hasShield) {
-		const isOemCover = cfg.heat_shield === 'oem_cover';
+	if ((includeSilencer || scope === 'heat_shield_only') && hasShield) {
+		const isOemCover = effectiveHeatShield === 'oem_cover';
 		const shieldFinish: ExhaustFinish =
-			cfg.heat_shield === 'carbon_look'
+			effectiveHeatShield === 'carbon_look'
 				? 'carbon_look'
-				: cfg.heat_shield === 'silver_metallic'
+				: effectiveHeatShield === 'silver_metallic'
 					? 'silver_metallic'
 					: 'black_matte';
 		const shieldMat = createTamengMaterial(
@@ -1006,6 +1073,7 @@ export function buildModularExhaust(
 	}
 
 	// 4. BRACKET / MOUNTING CLAMP
+	if (includeSilencer) {
 	const makeEar = (w: number, h: number, holeR: number) => {
 		const shape = new THREE.Shape();
 		shape.moveTo(-w * 0.5, 0);
@@ -1103,8 +1171,9 @@ export function buildModularExhaust(
 		clampEar.position.set(bracketX, barrelRadius * scaleY + 0.01, 0);
 		assembly.add(clampEar);
 	}
+	}
 
-	assembly.rotation.z = 0.08;
+	assembly.rotation.z = scope === 'heat_shield_only' ? 0.02 : 0.08;
 
 	const box = new THREE.Box3().setFromObject(assembly);
 	const center = new THREE.Vector3();
@@ -1113,8 +1182,14 @@ export function buildModularExhaust(
 	box.getSize(size);
 	assembly.position.sub(center);
 
-	const maxDim = Math.max(size.x, size.y, size.z, 1);
-	const fitScale = targetSpan / maxDim;
+	const effectiveSpan =
+		scope === 'heat_shield_only'
+			? 2.85
+			: scope === 'header_only' || scope === 'silencer_only'
+				? 3.18
+				: targetSpan;
+	const maxDim = Math.max(size.x, size.y, size.z, 0.6);
+	const fitScale = effectiveSpan / maxDim;
 	assembly.scale.setScalar(fitScale);
 
 	root.add(assembly);

@@ -18,17 +18,29 @@ Gunakan variabel tema berikut di `frontend/src/app.css` agar seluruh halaman kon
 
 ```css
 @theme {
-  --color-canvas: #f5f5f3;        /* Latar halaman batu dingin (cool architectural stone) */
+  --font-sans: "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Chakra Petch", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: #f2f4ef;        /* Latar halaman alabaster dingin */
   --color-surface: #ffffff;       /* Permukaan kerja & panel utama */
-  --color-surface-alt: #ebebea;   /* Permukaan sekunder / ringkasan biaya */
-  --color-border: #d6d6d2;        /* Garis pemisah 1px yang tegas namun halus */
+  --color-surface-alt: #e5e9e0;   /* Permukaan sekunder */
+  --color-border: #cfd5c9;        /* Garis pemisah 1px */
 
-  --color-ink: #141517;           /* Teks utama (andesite black, kontras > 15:1) */
-  --color-ink-muted: #52565e;     /* Teks pendukung (machined steel, kontras >= 4.5:1 WCAG AA) */
+  --color-obsidian: #0d100e;      /* Panel kontras tinggi hitam karbon */
+  --color-obsidian-alt: #171c19;  /* Permukaan dalam panel hitam */
+  --color-obsidian-border: #27302a;
+  --color-obsidian-ink: #f4f6f2;
+  --color-obsidian-muted: #9aa49d;
 
-  --color-accent: #c2410c;        /* Forge Copper (CTA utama & fokus aktif) */
-  --color-accent-hover: #9a3412;  /* Forge Copper gelap untuk hover */
-  --color-accent-soft: #fff1eb;   /* Latar sorotan halus untuk status aktif */
+  --color-ink: #0d100e;           /* Teks utama hitam obsidian (kontras > 17:1) */
+  --color-ink-muted: #4a524c;     /* Teks pendukung grafit (kontras >= 7.5:1 WCAG AAA) */
+
+  --color-accent: #9ef01a;        /* Electric Lime (CTA utama & meter aktif) */
+  --color-accent-hover: #8ce000;  /* Electric Lime hover */
+  --color-accent-ink: #0b0e0c;    /* Teks hitam pekat di atas tombol lime (kontras > 13:1) */
+  --color-accent-strong: #3d630c; /* Aksen teks hijau tua kontras AA di atas latar terang */
+  --color-accent-border: #65a30d; /* Garis sorotan aktif di atas latar terang */
+  --color-accent-soft: #ecf8d2;   /* Latar sorotan halus untuk pilihan aktif */
 
   --color-ok: #15803d;            /* Status QC lulus / Proofing disetujui */
   --color-warn: #b45309;          /* Peringatan disclaimer / menunggu approval */
@@ -47,7 +59,8 @@ Gunakan variabel tema berikut di `frontend/src/app.css` agar seluruh halaman kon
 Mengikuti aturan ketat `gemini-frontend-design`:
 
 1. **Pasangan Font (Maksimal 2 Family):**
-   - **Display & UI Body:** `Plus Jakarta Sans` (atau `Inter` sebagai fallback sistem yang bersih) — tegas, modern, dan optimal untuk keterbacaan Bahasa Indonesia.
+   - **Display & Judul Teknis (`--font-display`):** `Chakra Petch` (600/700) — karakter geometris bersudut presisi khas otomotif dan perangkat keras manufaktur.
+   - **UI Body (`--font-sans`):** `Plus Jakarta Sans` (atau `Inter` sebagai fallback sistem yang bersih) — tegas, modern, dan optimal untuk keterbacaan Bahasa Indonesia.
    - **Dilarang Menambah Font Monospace ke-3 untuk Harga/Ukuran:** Gunakan `font-variant-numeric: tabular-nums` pada font utama agar nominal Rupiah (`Rp 850.000`) dan ukuran milimeter (`150 x 200 mm`) tetap sejajar rapi tanpa membebani unduhan font di jaringan 4G.
 2. **Skala Ukuran Body Terkunci (Maksimal 3 Ukuran di Bawah Hero):**
    - `heading` (`1.125rem` / `18px`, `font-semibold`): judul kartu, subbagian form, judul modal.

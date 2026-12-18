@@ -1,11 +1,16 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import ExhaustStage3D, { type ExhaustCameraPreset } from '$lib/components/ExhaustStage3D.svelte';
+	import {
+		analyzeExhaustAcoustics,
+		MotorcycleExhaustSynth,
+		type ExhaustTelemetry
+	} from '$lib/audio/exhaustSynth';
 	import { EXHAUST_TEMPLATE_ID, fetchPricingEstimate } from '$lib/api';
 	import { preferences } from '$lib/state/preferences.svelte';
 	import {
-		calcExhaustAddonIdr,
-		exhaustTierBasePriceIdr,
+		calcExhaustUnitPriceIdr,
+		exhaustRequiresWoodCrating,
 		formatIdr,
 		tierDiscountPct,
 		type BaffleType,
@@ -14,18 +19,21 @@
 		type ExhaustBrief,
 		type ExhaustFinish,
 		type ExhaustParts,
+		type ExhaustScope,
 		type ExhaustTier,
 		type HeaderType,
 		type HeatShieldType,
 		type PackagingType,
 		type PriceEstimateResponse,
-		type SilencerShape,
-		type SoundProfile
+		type SilencerShape
 	} from '$lib/types/api';
 
-	const DRAFT_KEY = 'maker-id:exhaust-draft:v2';
+	const DRAFT_KEY = 'maker-id:exhaust-draft:v3';
 	const BRANDING_FEE_PER_UNIT = 20_000;
 	const WOOD_CRATING_IDR = 35_000;
+
+	type SoundRecipeId = 'adem_harian' | 'padat_standar' | 'gerung_moge' | 'garing_sirkuit';
+	type StandalonePartScope = 'silencer_only' | 'header_only' | 'heat_shield_only';
 
 	interface BikePreset {
 		id: string;
@@ -35,6 +43,40 @@
 		cc: number;
 		inletMm: number;
 		bracket: BracketType;
+	}
+
+	interface SoundRecipe {
+		id: SoundRecipeId;
+		titleId: string;
+		titleEn: string;
+		soundGoalId: string;
+		soundGoalEn: string;
+		recipeComboId: string;
+		recipeComboEn: string;
+		tier: ExhaustTier;
+		headerType: HeaderType;
+		headerFinish: ExhaustFinish;
+		silencerShape: SilencerShape;
+		silencerLengthCm: number;
+		silencerFinish: ExhaustFinish;
+		endCapType: EndCapType;
+		endCapFinish: ExhaustFinish;
+		baffleType: BaffleType;
+		heatShield: HeatShieldType;
+		dbKiller: boolean;
+		usage: 'daily_street' | 'track_competition';
+	}
+
+	interface ChamberPreset {
+		id: string;
+		titleId: string;
+		titleEn: string;
+		noteId: string;
+		noteEn: string;
+		shape: SilencerShape;
+		lengthCm: number;
+		baffle: BaffleType;
+		dbKiller: boolean;
 	}
 
 	const bikePresets: BikePreset[] = [
@@ -93,16 +135,150 @@
 			bracket: 'matic_arm'
 		},
 		{
-			id: 'sport',
-			label: 'Sport 150-250cc',
+			id: 'sport150',
+			label: 'Sport 150cc (R15 / CBR150)',
 			brand: 'Yamaha',
-			model: 'R15 / MT-15',
+			model: 'R15M',
 			cc: 155,
 			inletMm: 50,
+			bracket: 'strap_clamp'
+		},
+		{
+			id: 'sport250',
+			label: 'Sport 250cc Twin (R25 / CBR250RR)',
+			brand: 'Honda',
+			model: 'CBR250RR',
+			cc: 250,
+			inletMm: 51,
 			bracket: 'strap_clamp'
 		}
 	];
 
+	const soundRecipes: SoundRecipe[] = [
+		{
+			id: 'adem_harian',
+			titleId: 'Adem Bulat Harian',
+			titleEn: 'Smooth Street Bass',
+			soundGoalId: 'Bass lembut ramah lingkungan komplek, tetap berisi saat tarikan awal.',
+			soundGoalEn: 'Deep neighborhood-friendly bass with smooth low-RPM torque.',
+			recipeComboId: 'Leher bending + Tabung bulat 35 cm + Sarangan full + Copy CMS + dB killer',
+			recipeComboEn: 'Bent header + 35 cm round barrel + Full baffle + Copy CMS + dB killer',
+			tier: 'standar_racing',
+			headerType: 'bending_standard',
+			headerFinish: 'silver_metallic',
+			silencerShape: 'round',
+			silencerLengthCm: 35,
+			silencerFinish: 'black_matte',
+			endCapType: 'copy_cms',
+			endCapFinish: 'silver_metallic',
+			baffleType: 'sarangan_full',
+			heatShield: 'silver_metallic',
+			dbKiller: true,
+			usage: 'daily_street'
+		},
+		{
+			id: 'padat_standar',
+			titleId: 'Bass Padat Ngisi',
+			titleEn: 'Punchy Mid-Bass',
+			soundGoalId: 'Karakter standar racing padat di RPM tengah, responsif untuk harian cepat.',
+			soundGoalEn: 'Punchy mid-range bark tuned for spirited daily riding.',
+			recipeComboId: 'Leher bending + Tabung oval 28 cm + Sarteng + Moncong jenong + dB killer',
+			recipeComboEn: 'Bent header + 28 cm oval barrel + Half baffle + Domed tip + dB killer',
+			tier: 'standar_racing',
+			headerType: 'bending_standard',
+			headerFinish: 'silver_metallic',
+			silencerShape: 'oval',
+			silencerLengthCm: 28,
+			silencerFinish: 'black_matte',
+			endCapType: 'moncong_jenong',
+			endCapFinish: 'silver_metallic',
+			baffleType: 'sarteng',
+			heatShield: 'black_matte',
+			dbKiller: true,
+			usage: 'daily_street'
+		},
+		{
+			id: 'gerung_moge',
+			titleId: 'Bass Gerung Big-Bore',
+			titleEn: 'Deep Big-Bore Resonance',
+			soundGoalId: 'Nada bass dalam berwibawa dengan artikulasi pulsa tegas saat lepas gas.',
+			soundGoalEn: 'Authoritative deep resonance with crisp pulse articulation on decel.',
+			recipeComboId: 'Full system TIG + Leher pie-cut + Hexagonal 35 cm + Sarteng + Carbon tip',
+			recipeComboEn: 'Full system TIG + Pie-cut header + 35 cm hex barrel + Half baffle + Carbon tip',
+			tier: 'full_system_racing',
+			headerType: 'pie_cut_tig',
+			headerFinish: 'titanium_burn',
+			silencerShape: 'hexagonal',
+			silencerLengthCm: 35,
+			silencerFinish: 'black_matte',
+			endCapType: 'carbon_tip',
+			endCapFinish: 'carbon_look',
+			baffleType: 'sarteng',
+			heatShield: 'none',
+			dbKiller: true,
+			usage: 'daily_street'
+		},
+		{
+			id: 'garing_sirkuit',
+			titleId: 'Garing Nyaring Kompetisi',
+			titleEn: 'Crisp Track Free-Flow',
+			soundGoalId: 'Teriak tajam di RPM tinggi dengan efek blebek dan letupan saat tutup gas.',
+			soundGoalEn: 'Aggressive high-rev metallic bark with overrun pops on throttle chop.',
+			recipeComboId: 'Full system TIG + Leher pie-cut + Shorty 22 cm + Bor-boran + Tanpa dB killer',
+			recipeComboEn: 'Full system TIG + Pie-cut header + 22 cm shorty + Drilled core + No dB killer',
+			tier: 'full_system_racing',
+			headerType: 'pie_cut_tig',
+			headerFinish: 'silver_metallic',
+			silencerShape: 'round',
+			silencerLengthCm: 22,
+			silencerFinish: 'silver_metallic',
+			endCapType: 'slash_cut',
+			endCapFinish: 'silver_metallic',
+			baffleType: 'bor_boran',
+			heatShield: 'none',
+			dbKiller: false,
+			usage: 'track_competition'
+		}
+	];
+
+	const chamberPresets: ChamberPreset[] = [
+		{
+			id: 'chamber_adem',
+			titleId: 'Chamber Adem 35 cm',
+			titleEn: 'Quiet 35 cm Chamber',
+			noteId: 'Tabung panjang + sarangan full + dB killer',
+			noteEn: '35 cm barrel + full baffle + dB killer',
+			shape: 'round',
+			lengthCm: 35,
+			baffle: 'sarangan_full',
+			dbKiller: true
+		},
+		{
+			id: 'chamber_padat',
+			titleId: 'Chamber Padat 28 cm',
+			titleEn: 'Punchy 28 cm Chamber',
+			noteId: 'Oval 28 cm + sarteng setengah',
+			noteEn: '28 cm oval + half perforated core',
+			shape: 'oval',
+			lengthCm: 28,
+			baffle: 'sarteng',
+			dbKiller: true
+		},
+		{
+			id: 'chamber_shorty',
+			titleId: 'Chamber Shorty 22 cm',
+			titleEn: 'Shorty 22 cm Track',
+			noteId: 'Pendek 22 cm + bor-boran lepas',
+			noteEn: '22 cm shorty + drilled race core',
+			shape: 'round',
+			lengthCm: 22,
+			baffle: 'bor_boran',
+			dbKiller: false
+		}
+	];
+
+	let exhaustScope = $state<ExhaustScope>('full_assembly');
+	let lastPartScope = $state<StandalonePartScope>('silencer_only');
 	let exhaustTier = $state<ExhaustTier>('standar_racing');
 	let selectedBikePreset = $state('vario160');
 
@@ -112,11 +288,11 @@
 	let engineCc = $state(160);
 	let inletMm = $state(38);
 	let material = $state('stainless_304');
-	let soundProfile = $state<SoundProfile>('bass_adem');
 	let dbKiller = $state(true);
 	let exhaustUsage = $state('daily_street');
 	let qty = $state(1);
 	let packagingType = $state<PackagingType>('plain');
+	let optionalWoodCrating = $state(false);
 	let engravingText = $state('MAKER.ID');
 	let notes = $state('');
 
@@ -126,7 +302,7 @@
 	let headerType = $state<HeaderType>('bending_standard');
 	let headerFinish = $state<ExhaustFinish>('silver_metallic');
 	let silencerShape = $state<SilencerShape>('round');
-	let silencerLengthCm = $state(28);
+	let silencerLengthCm = $state(35);
 	let silencerFinish = $state<ExhaustFinish>('black_matte');
 	let endCapType = $state<EndCapType>('copy_cms');
 	let endCapFinish = $state<ExhaustFinish>('silver_metallic');
@@ -135,9 +311,29 @@
 	let bracketType = $state<BracketType>('matic_arm');
 
 	let cameraPreset = $state<ExhaustCameraPreset>('side');
-	let activeTab = $state<'parts' | 'sound' | 'specs'>('parts');
+	let activeTab = $state<'sound' | 'parts' | 'specs'>('sound');
 	let draftSavedAt = $state('');
-	let isPlayingAudio = $state(false);
+
+	// Twist-throttle & real-time engine synthesizer state
+	let synth: MotorcycleExhaustSynth | null = null;
+	let throttleTrackEl: HTMLDivElement | undefined = $state();
+	let isPullingThrottle = $state(false);
+	let activeThrottlePointer: number | null = null;
+	let gripPull = $state(0);
+	let springRaf = 0;
+	let telemetry = $state<ExhaustTelemetry>({
+		running: false,
+		rpm: 0,
+		idleRpm: 1480,
+		redlineRpm: 9200,
+		rpmNormalized: 0,
+		throttle: 0,
+		liveDb: 0,
+		isLimiter: false,
+		isOverrun: false
+	});
+
+	// Production ticket handoff modal state
 	let stageRef = $state<{
 		captureSnapshot: () => string | null;
 		focusPreset: (preset: ExhaustCameraPreset) => void;
@@ -148,11 +344,17 @@
 	let estimateStatus = $state<'idle' | 'loading' | 'verified' | 'local' | 'error'>('idle');
 	let estimateError = $state('');
 	let estimateAbort: AbortController | null = null;
-	let audioCtx: AudioContext | null = null;
-	let audioStopTimer: ReturnType<typeof setTimeout> | null = null;
+	let buyerName = $state('');
+	let buyerWhatsapp = $state('');
+	let submittedTicketRef = $state('');
+	let copiedBrief = $state(false);
 	let draftLoaded = false;
 
 	let isEn = $derived(preferences.lang === 'en');
+	let isPartOnlyMode = $derived(exhaustScope !== 'full_assembly');
+	let canSimulateSound = $derived(
+		exhaustScope === 'full_assembly' || exhaustScope === 'silencer_only'
+	);
 
 	const finishOptions: {
 		id: ExhaustFinish;
@@ -199,8 +401,14 @@
 	];
 
 	let parts = $derived<ExhaustParts>({
+		scope: exhaustScope,
 		tier: exhaustTier,
-		header_type: headerType,
+		header_type:
+			exhaustScope === 'header_only' && headerType === 'slip_on'
+				? 'bending_standard'
+				: exhaustScope === 'silencer_only'
+					? 'slip_on'
+					: headerType,
 		header_finish:
 			unifiedFinish && globalFinish !== 'carbon_look' ? globalFinish : headerFinish,
 		silencer_shape: silencerShape,
@@ -209,72 +417,61 @@
 		end_cap_type: endCapType,
 		end_cap_finish: unifiedFinish ? globalFinish : endCapFinish,
 		baffle_type: baffleType,
-		heat_shield: heatShield,
+		heat_shield:
+			exhaustScope === 'heat_shield_only' && heatShield === 'none'
+				? 'silver_metallic'
+				: heatShield,
 		bracket_type: bracketType
 	});
 
-	let hasEngraving = $derived(engravingText.trim().length > 0);
-	let basePriceIdr = $derived(exhaustTierBasePriceIdr(exhaustTier));
-	let addonIdr = $derived(calcExhaustAddonIdr(parts, hasEngraving));
-	let unitPriceIdr = $derived(basePriceIdr + addonIdr);
+	let acoustics = $derived(analyzeExhaustAcoustics(parts, dbKiller, engineCc));
+	let soundProfile = $derived(acoustics.matchedProfile);
 
-	function applyTierPreset(next: ExhaustTier) {
-		exhaustTier = next;
-		if (next === 'standar_racing') {
-			headerType = 'bending_standard';
-			headerFinish = 'silver_metallic';
-			silencerShape = 'round';
-			silencerLengthCm = 28;
-			silencerFinish = 'black_matte';
-			endCapType = 'copy_cms';
-			endCapFinish = 'silver_metallic';
-			heatShield = 'silver_metallic';
-			baffleType = 'sarangan_full';
-			soundProfile = 'bass_adem';
-			inletMm = 38;
-			if (selectedBikePreset === 'sport') {
-				applyBikePreset('vario160');
-			}
-		} else {
-			headerType = 'pie_cut_tig';
-			headerFinish = 'silver_metallic';
-			silencerShape = 'oval';
-			silencerLengthCm = 28;
-			silencerFinish = 'black_matte';
-			endCapType = 'slash_cut';
-			endCapFinish = 'silver_metallic';
-			heatShield = 'none';
-			baffleType = 'sarteng';
-			soundProfile = 'bass_padat';
-			inletMm = 50;
-			bracketType = 'strap_clamp';
-		}
-	}
+	let activeRecipeId = $derived.by<SoundRecipeId | 'custom'>(() => {
+		if (exhaustScope !== 'full_assembly') return 'custom';
+		const found = soundRecipes.find(
+			(r) =>
+				r.tier === parts.tier &&
+				r.headerType === parts.header_type &&
+				r.silencerShape === parts.silencer_shape &&
+				r.silencerLengthCm === parts.silencer_length_cm &&
+				r.endCapType === parts.end_cap_type &&
+				r.baffleType === parts.baffle_type &&
+				r.dbKiller === dbKiller
+		);
+		return found ? found.id : 'custom';
+	});
 
-	function applyBikePreset(id: string) {
-		selectedBikePreset = id;
-		const found = bikePresets.find((b) => b.id === id);
-		if (!found) return;
-		vehicleBrand = found.brand;
-		vehicleModel = found.model;
-		engineCc = found.cc;
-		inletMm = exhaustTier === 'full_system_racing' ? 50 : found.inletMm;
-		bracketType = found.bracket;
-	}
+	let engravingApplicable = $derived(
+		exhaustScope === 'full_assembly' ||
+			exhaustScope === 'silencer_only' ||
+			(exhaustScope === 'heat_shield_only' && parts.heat_shield !== 'oem_cover')
+	);
+	let hasEngraving = $derived(engravingApplicable && engravingText.trim().length > 0);
+	let mandatoryWoodCrating = $derived(exhaustRequiresWoodCrating(parts));
+	let useWoodCrating = $derived(mandatoryWoodCrating || optionalWoodCrating);
+
+	let unitPriceIdr = $derived(calcExhaustUnitPriceIdr(parts, hasEngraving));
 	let safeQty = $derived(Math.max(1, Math.floor(qty || 1)));
 	let discountPct = $derived(tierDiscountPct(safeQty));
 	let subtotalIdr = $derived(Math.floor((unitPriceIdr * safeQty * (100 - discountPct)) / 100));
 	let packagingFeeIdr = $derived(
 		packagingType === 'custom_branded' ? BRANDING_FEE_PER_UNIT * safeQty : 0
 	);
-	let estimatedTotalIdr = $derived(subtotalIdr + packagingFeeIdr + WOOD_CRATING_IDR);
+	let woodCratingFeeIdr = $derived(useWoodCrating ? WOOD_CRATING_IDR : 0);
+	let estimatedTotalIdr = $derived(subtotalIdr + packagingFeeIdr + woodCratingFeeIdr);
 
 	let briefPayload = $derived<ExhaustBrief>({
 		vehicle_brand: vehicleBrand.trim(),
 		vehicle_model: vehicleModel.trim(),
 		vehicle_year: vehicleYear,
 		engine_cc: engineCc,
-		system_type: headerType === 'slip_on' ? 'slip_on' : 'full_system',
+		system_type:
+			exhaustScope === 'full_assembly'
+				? parts.header_type === 'slip_on'
+					? 'slip_on'
+					: 'full_system'
+				: exhaustScope,
 		material,
 		inlet_mm: inletMm,
 		sound_profile: soundProfile,
@@ -285,215 +482,213 @@
 		notes: notes.trim() || undefined
 	});
 
-	function selectSoundProfile(next: SoundProfile) {
-		soundProfile = next;
-		if (next === 'bass_adem') {
-			baffleType = 'sarangan_full';
-			silencerLengthCm = 35;
-			dbKiller = true;
-			exhaustUsage = 'daily_street';
-		} else if (next === 'bass_padat') {
-			baffleType = 'sarteng';
-			silencerLengthCm = 28;
-			dbKiller = true;
-			exhaustUsage = 'daily_street';
+	// Keep live audio synthesizer parameters synchronized with every part tweak
+	$effect(() => {
+		synth?.updateParams({
+			parts,
+			dbKiller,
+			engineCc,
+			material
+		});
+	});
+
+	function setOrderMode(mode: 'full' | 'part_only') {
+		if (mode === 'full') {
+			exhaustScope = 'full_assembly';
+			if (headerType === 'slip_on') headerType = 'bending_standard';
+			activeTab = 'sound';
+			cameraPreset = 'side';
+			stageRef?.focusPreset('side');
 		} else {
-			baffleType = 'bor_boran';
-			silencerLengthCm = 22;
-			dbKiller = false;
-			exhaustUsage = 'track_competition';
+			selectStandalonePart(lastPartScope);
 		}
 	}
 
-	function selectBaffleType(next: BaffleType) {
-		baffleType = next;
-		if (next === 'sarangan_full') {
-			soundProfile = 'bass_adem';
-		} else if (next === 'sarteng') {
-			soundProfile = 'bass_padat';
+	function selectStandalonePart(nextScope: StandalonePartScope) {
+		lastPartScope = nextScope;
+		exhaustScope = nextScope;
+		activeTab = 'parts';
+		if (nextScope === 'header_only') {
+			if (headerType === 'slip_on') headerType = 'bending_standard';
+			synth?.stop();
+			cameraPreset = 'header';
+			stageRef?.focusPreset('header');
+		} else if (nextScope === 'heat_shield_only') {
+			if (heatShield === 'none') heatShield = 'silver_metallic';
+			synth?.stop();
+			cameraPreset = 'engraving';
+			stageRef?.focusPreset('engraving');
 		} else {
-			soundProfile = 'garing_racing';
+			cameraPreset = 'side';
+			stageRef?.focusPreset('side');
 		}
 	}
 
-	function stopAudioPreview() {
-		if (audioStopTimer) {
-			clearTimeout(audioStopTimer);
-			audioStopTimer = null;
+	function applySoundRecipe(recipe: SoundRecipe) {
+		exhaustScope = 'full_assembly';
+		exhaustTier = recipe.tier;
+		headerType = recipe.headerType;
+		headerFinish = recipe.headerFinish;
+		silencerShape = recipe.silencerShape;
+		silencerLengthCm = recipe.silencerLengthCm;
+		silencerFinish = recipe.silencerFinish;
+		endCapType = recipe.endCapType;
+		endCapFinish = recipe.endCapFinish;
+		baffleType = recipe.baffleType;
+		heatShield = recipe.heatShield;
+		dbKiller = recipe.dbKiller;
+		exhaustUsage = recipe.usage;
+		unifiedFinish = false;
+
+		if (recipe.tier === 'full_system_racing' && inletMm < 50) {
+			inletMm = 50;
+		} else if (recipe.tier === 'standar_racing' && selectedBikePreset !== 'sport150' && selectedBikePreset !== 'sport250') {
+			inletMm = 38;
 		}
-		if (audioCtx) {
-			void audioCtx.close();
-			audioCtx = null;
-		}
-		isPlayingAudio = false;
 	}
 
-	function makeExhaustClipCurve(drive: number): Float32Array<ArrayBuffer> {
-		const samples = 1024;
-		const curve = new Float32Array(new ArrayBuffer(samples * 4));
-		for (let i = 0; i < samples; i++) {
-			const x = (i * 2) / samples - 1;
-			curve[i] = Math.tanh(x * drive);
-		}
-		return curve;
+	function applyChamberPreset(preset: ChamberPreset) {
+		silencerShape = preset.shape;
+		silencerLengthCm = preset.lengthCm;
+		baffleType = preset.baffle;
+		dbKiller = preset.dbKiller;
+		exhaustUsage = preset.baffle === 'bor_boran' ? 'track_competition' : 'daily_street';
 	}
 
-	function playSoundCharacter() {
-		if (isPlayingAudio) {
-			stopAudioPreview();
-			return;
+	function applyTierSeries(next: ExhaustTier) {
+		exhaustTier = next;
+		if (next === 'standar_racing') {
+			if (selectedBikePreset !== 'sport150' && selectedBikePreset !== 'sport250') {
+				inletMm = 38;
+			}
+		} else if (inletMm < 50) {
+			inletMm = 50;
 		}
-		const AudioCtor =
-			window.AudioContext ||
-			(window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-		if (!AudioCtor) return;
+	}
 
-		const ctx = new AudioCtor();
-		audioCtx = ctx;
-		isPlayingAudio = true;
+	function applyBikePreset(id: string) {
+		selectedBikePreset = id;
+		const found = bikePresets.find((b) => b.id === id);
+		if (!found) return;
+		vehicleBrand = found.brand;
+		vehicleModel = found.model;
+		engineCc = found.cc;
+		inletMm = exhaustTier === 'full_system_racing' ? Math.max(50, found.inletMm) : found.inletMm;
+		bracketType = found.bracket;
+	}
 
-		const now = ctx.currentTime + 0.03;
-		const duration = 2.6;
-		const isGaring = soundProfile === 'garing_racing' || baffleType === 'bor_boran';
-		const isPadat = !isGaring && (soundProfile === 'bass_padat' || baffleType === 'sarteng');
-
-		// Shared noise buffer for exhaust gas turbulence & metallic canister crackle
-		const noiseLen = Math.floor(ctx.sampleRate * 0.6);
-		const noiseBuffer = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
-		const noiseData = noiseBuffer.getChannelData(0);
-		for (let i = 0; i < noiseLen; i++) {
-			noiseData[i] = Math.random() * 2 - 1;
+	function ensureSynth(): MotorcycleExhaustSynth {
+		if (!synth) {
+			synth = new MotorcycleExhaustSynth(
+				{ parts, dbKiller, engineCc, material },
+				(nextTelemetry) => {
+					telemetry = nextTelemetry;
+				}
+			);
 		}
+		return synth;
+	}
 
-		// Muffler acoustic chain: waveshaper saturation -> canister tone filter -> master limiter
-		const shaper = ctx.createWaveShaper();
-		shaper.curve = makeExhaustClipCurve(isGaring ? 4.4 : isPadat ? 2.6 : 1.5);
-		shaper.oversample = '2x';
+	function toggleEngineIgnition() {
+		const engine = ensureSynth();
+		if (engine.isRunning()) {
+			cancelAnimationFrame(springRaf);
+			gripPull = 0;
+			engine.stop();
+		} else {
+			engine.start();
+		}
+	}
 
-		const mufflerLowpass = ctx.createBiquadFilter();
-		mufflerLowpass.type = 'lowpass';
-		mufflerLowpass.frequency.setValueAtTime(
-			isGaring ? (dbKiller ? 1850 : 2850) : isPadat ? (dbKiller ? 520 : 780) : dbKiller ? 230 : 330,
-			now
-		);
-		mufflerLowpass.Q.setValueAtTime(isGaring ? 1.1 : 0.85, now);
+	function triggerQuickBlip() {
+		const engine = ensureSynth();
+		engine.blip(0.82);
+		cancelAnimationFrame(springRaf);
+		gripPull = 0.78;
+		springReturnGrip();
+	}
 
-		const bodyPeak = ctx.createBiquadFilter();
-		bodyPeak.type = 'peaking';
-		bodyPeak.frequency.setValueAtTime(isGaring ? 920 : isPadat ? 240 : 105, now);
-		bodyPeak.Q.setValueAtTime(isGaring ? 1.6 : 1.2, now);
-		bodyPeak.gain.setValueAtTime(isGaring ? 6.5 : isPadat ? 5.0 : 4.5, now);
+	function updatePullFromClientX(clientX: number) {
+		if (!throttleTrackEl) return;
+		const rect = throttleTrackEl.getBoundingClientRect();
+		const pad = 28;
+		const usable = Math.max(40, rect.width - pad * 2);
+		const ratio = Math.max(0, Math.min(1, (clientX - (rect.left + pad)) / usable));
+		gripPull = ratio;
+		ensureSynth().setThrottle(ratio);
+	}
 
-		const masterGain = ctx.createGain();
-		masterGain.gain.setValueAtTime(0.001, now);
-		masterGain.gain.linearRampToValueAtTime(dbKiller ? 0.34 : 0.44, now + 0.06);
-		masterGain.gain.setValueAtTime(dbKiller ? 0.34 : 0.44, now + duration - 0.16);
-		masterGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
-		shaper.connect(bodyPeak);
-		bodyPeak.connect(mufflerLowpass);
-		mufflerLowpass.connect(masterGain);
-		masterGain.connect(ctx.destination);
-
-		// Realistic 4-stroke single-cylinder RPM trajectory: idle -> blip 1 -> drop -> blip 2 -> decel
-		const peakRpm1 = isGaring ? 7000 : isPadat ? 5600 : 4500;
-		const peakRpm2 = isGaring ? 8200 : isPadat ? 6400 : 5100;
-		const idleRpm = isGaring ? 1750 : 1500;
-
-		const rpmAt = (t: number): number => {
-			if (t < 0.4) return idleRpm;
-			if (t < 0.72) {
-				const u = (t - 0.4) / 0.32;
-				return idleRpm + (peakRpm1 - idleRpm) * Math.sin(u * Math.PI * 0.5);
+	function springReturnGrip() {
+		cancelAnimationFrame(springRaf);
+		const step = () => {
+			if (isPullingThrottle) return;
+			gripPull *= 0.74;
+			if (gripPull < 0.008) {
+				gripPull = 0;
+				return;
 			}
-			if (t < 1.12) {
-				const u = (t - 0.72) / 0.4;
-				return peakRpm1 - (peakRpm1 - (idleRpm + 750)) * u;
-			}
-			if (t < 1.54) {
-				const u = (t - 1.12) / 0.42;
-				return idleRpm + 750 + (peakRpm2 - (idleRpm + 750)) * Math.sin(u * Math.PI * 0.5);
-			}
-			const u = Math.min(1, (t - 1.54) / 0.95);
-			return peakRpm2 * Math.pow(idleRpm / peakRpm2, u);
+			springRaf = requestAnimationFrame(step);
 		};
+		springRaf = requestAnimationFrame(step);
+	}
 
-		const scheduleStroke = (time: number, rpm: number, isDecelPop = false) => {
-			const norm = Math.max(0, Math.min(1, (rpm - idleRpm) / (peakRpm2 - idleRpm)));
-			const strokeMs = isGaring ? 0.024 : isPadat ? 0.036 : 0.052;
-			const jitter = 0.94 + Math.random() * 0.12;
+	function onThrottlePointerDown(e: PointerEvent) {
+		if (e.button !== 0 && e.pointerType === 'mouse') return;
+		cancelAnimationFrame(springRaf);
+		activeThrottlePointer = e.pointerId;
+		isPullingThrottle = true;
+		throttleTrackEl?.setPointerCapture(e.pointerId);
+		updatePullFromClientX(e.clientX);
+	}
 
-			// 1. Short percussive cylinder combustion thump (drops fast, never sustains like a siren)
-			const thump = ctx.createOscillator();
-			const thumpGain = ctx.createGain();
-			thump.type = isGaring ? 'triangle' : 'sine';
-			const startHz = (isGaring ? 165 : isPadat ? 132 : 102) * (1 + norm * 0.35) * jitter;
-			const endHz = (isGaring ? 64 : isPadat ? 48 : 38) * jitter;
-			thump.frequency.setValueAtTime(startHz, time);
-			thump.frequency.exponentialRampToValueAtTime(endHz, time + strokeMs);
+	function onThrottlePointerMove(e: PointerEvent) {
+		if (!isPullingThrottle || activeThrottlePointer !== e.pointerId) return;
+		updatePullFromClientX(e.clientX);
+	}
 
-			const thumpVol = (isDecelPop ? 0.42 : isGaring ? 0.36 : isPadat ? 0.56 : 0.68) * (0.72 + norm * 0.45);
-			thumpGain.gain.setValueAtTime(0.001, time);
-			thumpGain.gain.linearRampToValueAtTime(thumpVol, time + 0.003);
-			thumpGain.gain.exponentialRampToValueAtTime(0.001, time + strokeMs + 0.012);
-
-			thump.connect(thumpGain);
-			thumpGain.connect(shaper);
-			thump.start(time);
-			thump.stop(time + strokeMs + 0.016);
-
-			// 2. Exhaust gas blast & metallic bark burst (gives authentic crisp "braaap / engker" crunch)
-			const blast = ctx.createBufferSource();
-			blast.buffer = noiseBuffer;
-			const blastFilter = ctx.createBiquadFilter();
-			blastFilter.type = 'bandpass';
-			const centerHz = isDecelPop
-				? 680 * jitter
-				: (isGaring ? 980 + norm * 650 : isPadat ? 340 + norm * 240 : 150 + norm * 90) * jitter;
-			blastFilter.frequency.setValueAtTime(centerHz, time);
-			blastFilter.Q.setValueAtTime(isGaring ? 1.45 : isPadat ? 1.0 : 0.8, time);
-
-			const blastGain = ctx.createGain();
-			const blastDur = isDecelPop ? 0.042 : isGaring ? 0.022 : isPadat ? 0.032 : 0.044;
-			const blastVol =
-				(isDecelPop ? 0.65 : isGaring ? 0.62 : isPadat ? 0.38 : 0.22) * (0.65 + norm * 0.55);
-			blastGain.gain.setValueAtTime(0.001, time);
-			blastGain.gain.linearRampToValueAtTime(blastVol, time + 0.002);
-			blastGain.gain.exponentialRampToValueAtTime(0.001, time + blastDur);
-
-			blast.connect(blastFilter);
-			blastFilter.connect(blastGain);
-			blastGain.connect(shaper);
-			const offset = Math.random() * 0.45;
-			blast.start(time, offset, blastDur + 0.01);
-		};
-
-		// Integrate 4-stroke firing cadence (1 firing event every 2 crankshaft revolutions = RPM / 120 Hz)
-		let phase = 0;
-		const dt = 0.002;
-		for (let t = 0; t < duration - 0.08; t += dt) {
-			const rpm = rpmAt(t);
-			const firingHz = rpm / 120;
-			phase += firingHz * dt;
-			if (phase >= 1) {
-				phase -= 1;
-				scheduleStroke(now + t, rpm, false);
-			}
+	function onThrottlePointerUp(e: PointerEvent) {
+		if (activeThrottlePointer !== e.pointerId) return;
+		if (throttleTrackEl?.hasPointerCapture(e.pointerId)) {
+			throttleTrackEl.releasePointerCapture(e.pointerId);
 		}
+		activeThrottlePointer = null;
+		isPullingThrottle = false;
+		synth?.setThrottle(0);
+		springReturnGrip();
+	}
 
-		// Authentic exhaust decel burble / crackle pops for garing / bor-boran
-		if (isGaring) {
-			for (const popOffset of [1.74, 1.89, 2.02, 2.18]) {
-				scheduleStroke(now + popOffset, 2600, true);
-			}
+	function onThrottleKeyDown(e: KeyboardEvent) {
+		if (e.key === ' ' || e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+			e.preventDefault();
+			cancelAnimationFrame(springRaf);
+			isPullingThrottle = true;
+			const next = e.key === ' ' ? 0.88 : Math.min(1, gripPull + 0.18);
+			gripPull = next;
+			ensureSynth().setThrottle(next);
+		} else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+			e.preventDefault();
+			const next = Math.max(0, gripPull - 0.18);
+			gripPull = next;
+			ensureSynth().setThrottle(next);
+		} else if (e.key === 'Escape') {
+			isPullingThrottle = false;
+			gripPull = 0;
+			synth?.stop();
 		}
+	}
 
-		audioStopTimer = setTimeout(() => {
-			stopAudioPreview();
-		}, duration * 1000 + 120);
+	function onThrottleKeyUp(e: KeyboardEvent) {
+		if (e.key === ' ' || e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+			isPullingThrottle = false;
+			synth?.setThrottle(0);
+			springReturnGrip();
+		}
 	}
 
 	function resetDraft() {
+		synth?.stop();
+		exhaustScope = 'full_assembly';
+		lastPartScope = 'silencer_only';
 		exhaustTier = 'standar_racing';
 		selectedBikePreset = 'vario160';
 		vehicleBrand = 'Honda';
@@ -502,11 +697,11 @@
 		engineCc = 160;
 		inletMm = 38;
 		material = 'stainless_304';
-		soundProfile = 'bass_adem';
 		dbKiller = true;
 		exhaustUsage = 'daily_street';
 		qty = 1;
 		packagingType = 'plain';
+		optionalWoodCrating = false;
 		engravingText = 'MAKER.ID';
 		notes = '';
 		unifiedFinish = false;
@@ -514,7 +709,7 @@
 		headerType = 'bending_standard';
 		headerFinish = 'silver_metallic';
 		silencerShape = 'round';
-		silencerLengthCm = 28;
+		silencerLengthCm = 35;
 		silencerFinish = 'black_matte';
 		endCapType = 'copy_cms';
 		endCapFinish = 'silver_metallic';
@@ -522,15 +717,39 @@
 		heatShield = 'silver_metallic';
 		bracketType = 'matic_arm';
 		cameraPreset = 'side';
+		activeTab = 'sound';
 		try {
 			localStorage.removeItem(DRAFT_KEY);
 		} catch {
-			// Ignore storage denial in restricted contexts
+			// Ignore storage denial
 		}
 		draftSavedAt = '';
 	}
 
+	function scopeLabel(s: ExhaustScope): string {
+		if (s === 'silencer_only') return isEn ? 'Custom Part: Silencer Only' : 'Custom Part: Silincer Saja';
+		if (s === 'header_only') return isEn ? 'Custom Part: Header Pipe Only' : 'Custom Part: Leher Angsa Saja';
+		if (s === 'heat_shield_only') return isEn ? 'Custom Part: Heat Shield Only' : 'Custom Part: Tameng Knalpot Saja';
+		return isEn ? 'Complete Custom Exhaust' : 'Rakitan Knalpot Utuh';
+	}
+
+	function packagingLabel(p: PackagingType): string {
+		if (p === 'maker_branded') return isEn ? 'maker.id Standard Branding' : 'Branding maker.id';
+		if (p === 'custom_branded') return isEn ? 'Custom Client Branding' : 'Custom Branding Logo Klien';
+		return isEn ? 'Plain Unbranded Packaging' : 'Polos Tanpa Merek';
+	}
+
+	function finishLabel(id: ExhaustFinish): string {
+		const found = finishOptions.find((f) => f.id === id);
+		if (!found) return id;
+		return isEn ? found.labelEn : found.labelId;
+	}
+
 	function openSummary() {
+		synth?.setThrottle(0);
+		gripPull = 0;
+		submittedTicketRef = '';
+		copiedBrief = false;
 		capturedSnapshot = stageRef?.captureSnapshot() ?? null;
 		summaryDialog?.showModal();
 
@@ -545,7 +764,7 @@
 				template_id: EXHAUST_TEMPLATE_ID,
 				qty: safeQty,
 				packaging_type: packagingType,
-				requires_wood_crating: true,
+				requires_wood_crating: useWoodCrating,
 				exhaust_parts: parts,
 				has_engraving: hasEngraving
 			},
@@ -566,10 +785,31 @@
 			});
 	}
 
-	function finishLabel(id: ExhaustFinish): string {
-		const found = finishOptions.find((f) => f.id === id);
-		if (!found) return id;
-		return isEn ? found.labelEn : found.labelId;
+	function submitProofingRequest() {
+		const stamp = Date.now().toString(36).slice(-5).toUpperCase();
+		const prefix = exhaustScope === 'full_assembly' ? 'EXH' : 'PRT';
+		submittedTicketRef = `MKR-${prefix}-${stamp}`;
+	}
+
+	async function copyOrderSummary() {
+		const finalTotal = formatIdr(serverEstimate ? serverEstimate.total_idr : estimatedTotalIdr);
+		const summaryLines = [
+			`maker.id · ${scopeLabel(exhaustScope)}`,
+			submittedTicketRef ? `Ref: ${submittedTicketRef}` : '',
+			`Motor: ${briefPayload.vehicle_brand} ${briefPayload.vehicle_model} (${briefPayload.vehicle_year}, ${briefPayload.engine_cc} cc, inlet ${briefPayload.inlet_mm} mm)`,
+			`Karakter suara: ${isEn ? acoustics.summaryEn : acoustics.summaryId}`,
+			`Kemasan: ${packagingLabel(packagingType)}`,
+			`Jumlah: ${safeQty} unit · Estimasi total: ${finalTotal}`
+		]
+			.filter(Boolean)
+			.join('\n');
+
+		try {
+			await navigator.clipboard.writeText(summaryLines);
+			copiedBrief = true;
+		} catch {
+			copiedBrief = false;
+		}
 	}
 
 	onMount(() => {
@@ -577,6 +817,18 @@
 			const raw = localStorage.getItem(DRAFT_KEY);
 			if (raw) {
 				const parsed = JSON.parse(raw) as Record<string, unknown>;
+				if (
+					parsed.exhaustScope === 'full_assembly' ||
+					parsed.exhaustScope === 'silencer_only' ||
+					parsed.exhaustScope === 'header_only' ||
+					parsed.exhaustScope === 'heat_shield_only'
+				) {
+					exhaustScope = parsed.exhaustScope;
+					if (parsed.exhaustScope !== 'full_assembly') {
+						lastPartScope = parsed.exhaustScope;
+						activeTab = 'parts';
+					}
+				}
 				if (
 					parsed.exhaustTier === 'standar_racing' ||
 					parsed.exhaustTier === 'full_system_racing'
@@ -592,13 +844,6 @@
 				if (typeof parsed.engineCc === 'number') engineCc = parsed.engineCc;
 				if (typeof parsed.inletMm === 'number') inletMm = parsed.inletMm;
 				if (typeof parsed.material === 'string') material = parsed.material;
-				if (
-					parsed.soundProfile === 'bass_adem' ||
-					parsed.soundProfile === 'bass_padat' ||
-					parsed.soundProfile === 'garing_racing'
-				) {
-					soundProfile = parsed.soundProfile;
-				}
 				if (typeof parsed.dbKiller === 'boolean') dbKiller = parsed.dbKiller;
 				if (typeof parsed.exhaustUsage === 'string') exhaustUsage = parsed.exhaustUsage;
 				if (typeof parsed.qty === 'number') qty = Math.max(1, parsed.qty);
@@ -609,17 +854,26 @@
 				) {
 					packagingType = parsed.packagingType;
 				}
+				if (typeof parsed.optionalWoodCrating === 'boolean') {
+					optionalWoodCrating = parsed.optionalWoodCrating;
+				}
 				if (typeof parsed.engravingText === 'string') engravingText = parsed.engravingText;
 				if (typeof parsed.notes === 'string') notes = parsed.notes;
 				if (typeof parsed.unifiedFinish === 'boolean') unifiedFinish = parsed.unifiedFinish;
-				if (typeof parsed.globalFinish === 'string') globalFinish = parsed.globalFinish as ExhaustFinish;
+				if (typeof parsed.globalFinish === 'string')
+					globalFinish = parsed.globalFinish as ExhaustFinish;
 				if (typeof parsed.headerType === 'string') headerType = parsed.headerType as HeaderType;
-				if (typeof parsed.headerFinish === 'string') headerFinish = parsed.headerFinish as ExhaustFinish;
-				if (typeof parsed.silencerShape === 'string') silencerShape = parsed.silencerShape as SilencerShape;
-				if (typeof parsed.silencerLengthCm === 'number') silencerLengthCm = parsed.silencerLengthCm;
-				if (typeof parsed.silencerFinish === 'string') silencerFinish = parsed.silencerFinish as ExhaustFinish;
+				if (typeof parsed.headerFinish === 'string')
+					headerFinish = parsed.headerFinish as ExhaustFinish;
+				if (typeof parsed.silencerShape === 'string')
+					silencerShape = parsed.silencerShape as SilencerShape;
+				if (typeof parsed.silencerLengthCm === 'number')
+					silencerLengthCm = parsed.silencerLengthCm;
+				if (typeof parsed.silencerFinish === 'string')
+					silencerFinish = parsed.silencerFinish as ExhaustFinish;
 				if (typeof parsed.endCapType === 'string') endCapType = parsed.endCapType as EndCapType;
-				if (typeof parsed.endCapFinish === 'string') endCapFinish = parsed.endCapFinish as ExhaustFinish;
+				if (typeof parsed.endCapFinish === 'string')
+					endCapFinish = parsed.endCapFinish as ExhaustFinish;
 				if (
 					parsed.baffleType === 'sarangan_full' ||
 					parsed.baffleType === 'sarteng' ||
@@ -636,20 +890,23 @@
 				) {
 					heatShield = parsed.heatShield;
 				}
-				if (typeof parsed.bracketType === 'string') bracketType = parsed.bracketType as BracketType;
+				if (typeof parsed.bracketType === 'string')
+					bracketType = parsed.bracketType as BracketType;
 			}
 		} catch {
 			// Ignore malformed draft
 		}
 		draftLoaded = true;
 		return () => {
+			cancelAnimationFrame(springRaf);
 			estimateAbort?.abort();
-			stopAudioPreview();
+			synth?.stop();
 		};
 	});
 
 	$effect(() => {
 		const snapshot = {
+			exhaustScope,
 			exhaustTier,
 			selectedBikePreset,
 			vehicleBrand,
@@ -658,11 +915,11 @@
 			engineCc,
 			inletMm,
 			material,
-			soundProfile,
 			dbKiller,
 			exhaustUsage,
 			qty,
 			packagingType,
+			optionalWoodCrating,
 			engravingText,
 			notes,
 			unifiedFinish,
@@ -684,21 +941,24 @@
 			const now = new Date();
 			draftSavedAt = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 		} catch {
-			// Ignore quota errors
+			// Ignore storage quota errors
 		}
 	});
 </script>
 
 <div class="space-y-6">
-	<div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+	<div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
 		<div>
-			<h1 class="text-2xl font-bold tracking-[-0.03em] text-ink sm:text-3xl">
-				{isEn ? 'Modular Custom Exhaust Configurator' : 'Konfigurator Knalpot Custom Modular'}
+			<h1 class="font-display text-2xl font-bold tracking-[-0.03em] text-ink sm:text-3xl">
+				{isEn ? 'Sound-Driven Custom Exhaust' : 'Perakit Knalpot Custom'}
+				<span class="inline-block rounded-lg bg-accent px-2.5 py-0.5 text-accent-ink">
+					{isEn ? '& Modular Parts' : '& Part Modular'}
+				</span>
 			</h1>
-			<p class="mt-1 max-w-[65ch] text-base text-ink-muted">
+			<p class="mt-1.5 max-w-[65ch] text-base text-ink-muted">
 				{isEn
-					? 'Combine swan-neck header, silencer body, end-cap, surface finish, and sound profile before digital proofing.'
-					: 'Gabungkan leher angsa, tabung silincer, tutup belakang, warna finishing, dan karakter suara sebelum digital proofing bengkel.'}
+					? 'Pick a target exhaust sound recipe and combine modular parts, or order standalone custom components.'
+					: 'Pilih resep part menuju karakter suara incaranmu, rakit komponen utuh, atau pesan custom part eceran.'}
 			</p>
 		</div>
 		<div class="flex items-center gap-3 text-sm text-ink-muted">
@@ -710,7 +970,7 @@
 			<button
 				type="button"
 				onclick={resetDraft}
-				class="cursor-pointer rounded-lg border border-border bg-surface px-3 py-1.5 text-sm font-medium text-ink transition-[border-color,color] duration-150 hover:border-ink-muted"
+				class="cursor-pointer rounded-full border border-border bg-surface px-3.5 py-1.5 text-sm font-semibold text-ink transition-[border-color,color] duration-150 hover:border-ink"
 			>
 				{isEn ? 'Reset' : 'Reset draf'}
 			</button>
@@ -718,8 +978,8 @@
 	</div>
 
 	<div class="grid items-start gap-8 lg:grid-cols-12">
-		<!-- Left column: live 3D modular assembly + camera presets + sound character preview -->
-		<div class="space-y-4 lg:sticky lg:top-22 lg:col-span-7">
+		<!-- Left column: 3D viewport + Angled Technical Spec Strip + Obsidian Twist-Throttle Cockpit -->
+		<div class="space-y-4 lg:sticky lg:top-20 lg:col-span-7">
 			<ExhaustStage3D
 				bind:this={stageRef}
 				{parts}
@@ -729,20 +989,37 @@
 				theme={preferences.theme}
 				lang={preferences.lang}
 				{cameraPreset}
+				engineRunning={telemetry.running}
+				rpmNormalized={telemetry.rpmNormalized}
 			/>
 
 			<div class="flex flex-wrap items-center justify-between gap-3">
 				<div
 					role="group"
 					aria-label={isEn ? 'Camera angle' : 'Sudut kamera'}
-					class="inline-flex rounded-xl border border-border bg-surface p-1"
+					class="inline-flex rounded-full border border-border bg-surface p-1"
 				>
 					{#each [
-						{ id: 'side', idLabel: 'Samping', enLabel: 'Side' },
-						{ id: 'header', idLabel: 'Leher', enLabel: 'Header' },
-						{ id: 'engraving', idLabel: 'Grafir', enLabel: 'Laser' },
-						{ id: 'rear', idLabel: 'Tutup & dB', enLabel: 'Outlet' }
-					] as view}
+						{ id: 'side', idLabel: 'Samping', enLabel: 'Side', show: true },
+						{
+							id: 'header',
+							idLabel: 'Leher',
+							enLabel: 'Header',
+							show: exhaustScope === 'full_assembly' || exhaustScope === 'header_only'
+						},
+						{
+							id: 'engraving',
+							idLabel: 'Tameng & grafir',
+							enLabel: 'Shield & laser',
+							show: engravingApplicable || exhaustScope === 'heat_shield_only'
+						},
+						{
+							id: 'rear',
+							idLabel: 'Moncong & dB',
+							enLabel: 'Outlet & dB',
+							show: exhaustScope === 'full_assembly' || exhaustScope === 'silencer_only'
+						}
+					].filter((v) => v.show) as view}
 						<button
 							type="button"
 							aria-pressed={cameraPreset === view.id}
@@ -751,9 +1028,9 @@
 								cameraPreset = next;
 								stageRef?.focusPreset(next);
 							}}
-							class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium transition-[background-color,color] duration-150 {cameraPreset ===
+							class="cursor-pointer rounded-full px-3.5 py-1.5 text-sm font-semibold transition-[background-color,color] duration-150 {cameraPreset ===
 							view.id
-								? 'bg-surface-alt text-ink'
+								? 'bg-obsidian text-accent'
 								: 'text-ink-muted hover:text-ink'}"
 						>
 							{isEn ? view.enLabel : view.idLabel}
@@ -761,106 +1038,397 @@
 					{/each}
 				</div>
 
-				<button
-					type="button"
-					onclick={playSoundCharacter}
-					class="cursor-pointer rounded-xl border border-border bg-surface px-3.5 py-2 text-sm font-medium text-ink transition-[border-color,background-color] duration-150 hover:border-ink-muted"
-				>
-					{#if isPlayingAudio}
-						{isEn ? 'Stop sound sample' : 'Hentikan simulasi suara'}
-					{:else}
-						{isEn ? 'Preview sound character' : 'Dengar simulasi suara'}
-					{/if}
-				</button>
+				<div class="font-display text-sm font-bold text-ink">
+					{scopeLabel(exhaustScope)}
+				</div>
 			</div>
 
-			<div class="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-border pt-4 text-sm sm:grid-cols-4">
-				<div>
-					<div class="text-ink-muted">{isEn ? 'Header' : 'Leher angsa'}</div>
-					<div class="font-medium text-ink">
-						{headerType === 'slip_on'
-							? 'Slip-On'
-							: headerType === 'bending_standard'
-								? isEn
-									? 'Standard bend'
-									: 'Bending mulus'
-								: 'Pie-Cut TIG'}
+			<!-- Angled Technical Specification Bar inspired by hardware reference sheet -->
+			<div class="overflow-hidden rounded-2xl border border-border bg-surface sm:grid sm:grid-cols-12">
+				<div class="spec-angled-cap flex flex-col justify-center bg-obsidian px-4 py-3 text-obsidian-ink sm:col-span-3 sm:pr-6">
+					<span class="font-display text-sm font-bold leading-tight">
+						{isEn ? 'Technical Spec' : 'Spesifikasi Aktif'}
+					</span>
+					<span aria-hidden="true" class="mt-1.5 h-0.5 w-7 bg-accent"></span>
+				</div>
+
+				<div class="grid grid-cols-3 divide-x divide-border px-2 py-2.5 text-sm sm:col-span-9">
+					<div class="px-2.5">
+						<div class="text-ink-muted">{isEn ? 'Fitment' : 'Motor & inlet'}</div>
+						<div class="mt-0.5 truncate font-display font-bold text-ink tabular-nums">
+							{vehicleModel} · {inletMm}mm
+						</div>
+					</div>
+					<div class="px-2.5">
+						<div class="text-ink-muted">{isEn ? 'Core build' : 'Konstruksi'}</div>
+						<div class="mt-0.5 truncate font-display font-bold text-ink tabular-nums">
+							{#if exhaustScope === 'header_only'}
+								{parts.header_type === 'pie_cut_tig' ? 'Pie-Cut TIG' : 'Bending PNP'}
+							{:else if exhaustScope === 'heat_shield_only'}
+								{parts.heat_shield === 'oem_cover' ? 'OEM Cover' : 'Laser-Cut'}
+							{:else}
+								{silencerLengthCm}cm · {baffleType === 'sarangan_full' ? 'Full' : baffleType === 'sarteng' ? 'Sarteng' : 'Bor'}
+							{/if}
+						</div>
+					</div>
+					<div class="px-2.5">
+						<div class="text-ink-muted">{isEn ? 'Output' : 'Level suara'}</div>
+						<div class="mt-0.5 truncate font-display font-bold text-ink tabular-nums">
+							{canSimulateSound ? `~${acoustics.cruiseDb} dBA` : finishLabel(parts.header_finish)}
+						</div>
 					</div>
 				</div>
-				<div>
-					<div class="text-ink-muted">{isEn ? 'Silencer' : 'Silincer'}</div>
-					<div class="font-medium text-ink tabular-nums">
-						{silencerShape} · {silencerLengthCm} cm
+			</div>
+
+			<!-- Jet-Black Obsidian Twist-Throttle Cockpit + Live Acoustic DNA -->
+			<div class="space-y-4 rounded-2xl border border-obsidian-border bg-obsidian p-4 text-obsidian-ink sm:p-5">
+				{#if canSimulateSound}
+					<div class="flex flex-wrap items-center justify-between gap-3">
+						<div class="flex items-center gap-2.5">
+							<button
+								type="button"
+								aria-pressed={telemetry.running}
+								onclick={toggleEngineIgnition}
+								class="inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold transition-[background-color,border-color,color] duration-150 {telemetry.running
+									? 'border-accent bg-accent text-accent-ink'
+									: 'border-obsidian-border bg-obsidian-alt text-obsidian-ink hover:border-accent'}"
+							>
+								<span
+									aria-hidden="true"
+									class="h-2.5 w-2.5 rounded-full {telemetry.running
+										? 'bg-obsidian'
+										: 'bg-accent shadow-[0_0_8px_var(--color-accent)]'}"
+								></span>
+								<span>
+									{telemetry.running
+										? isEn
+											? 'Stop engine'
+											: 'Matikan mesin'
+										: isEn
+											? 'Start engine idle'
+											: 'Starter mesin'}
+								</span>
+							</button>
+
+							<button
+								type="button"
+								onclick={triggerQuickBlip}
+								class="cursor-pointer rounded-full border border-obsidian-border bg-obsidian-alt px-3.5 py-2 text-sm font-medium text-obsidian-ink transition-[border-color,color] duration-150 hover:border-accent hover:text-accent"
+							>
+								{isEn ? 'Quick blip' : 'Blayer cepat'}
+							</button>
+						</div>
+
+						<div class="flex items-baseline gap-4 font-display text-sm tabular-nums">
+							<div>
+								<span class="text-obsidian-muted">RPM </span>
+								<span class="text-lg font-bold text-accent">
+									{telemetry.running ? telemetry.rpm.toLocaleString('id-ID') : '0'}
+								</span>
+							</div>
+							<div>
+								<span class="text-obsidian-muted">Gas </span>
+								<span class="font-bold text-obsidian-ink">
+									{Math.round(Math.max(gripPull, telemetry.throttle) * 100)}%
+								</span>
+							</div>
+							<div>
+								<span class="font-bold {telemetry.isLimiter ? 'text-danger' : 'text-obsidian-ink'}">
+									{telemetry.running ? `~${telemetry.liveDb} dBA` : `~${acoustics.cruiseDb} dBA`}
+								</span>
+							</div>
+						</div>
 					</div>
-				</div>
-				<div>
-					<div class="text-ink-muted">{isEn ? 'Finish' : 'Warna'}</div>
-					<div class="font-medium text-ink">{finishLabel(parts.silencer_finish)}</div>
-				</div>
-				<div>
-					<div class="text-ink-muted">{isEn ? 'Baffle / sound' : 'Sarangan & suara'}</div>
-					<div class="font-medium text-ink">
-						{baffleType === 'sarangan_full'
-							? 'Sarangan full'
-							: baffleType === 'sarteng'
-								? 'Sarteng'
-								: 'Bor-boran'}
+
+					<!-- 20-segment live Electric Lime RPM tachometer strip -->
+					<div
+						aria-hidden="true"
+						class="grid grid-cols-20 gap-1"
+					>
+						{#each Array.from({ length: 20 }, (_, idx) => idx) as segIdx}
+							{@const threshold = (segIdx + 1) / 20}
+							{@const active = telemetry.running && Math.max(0.06, telemetry.rpmNormalized) >= threshold}
+							{@const isRedZone = segIdx >= 17}
+							{@const isMidZone = segIdx >= 13 && segIdx < 17}
+							<span
+								class="h-2 rounded-xs transition-[background-color,opacity] duration-100 {active
+									? isRedZone
+										? 'bg-danger'
+										: isMidZone
+											? 'bg-warn'
+											: 'bg-accent'
+									: 'bg-obsidian-alt'}"
+							></span>
+						{/each}
 					</div>
-				</div>
+
+					<!-- Tactile Twist-Throttle Handlebar Sleeve -->
+					<div>
+						<div
+							bind:this={throttleTrackEl}
+							role="slider"
+							tabindex="0"
+							aria-label={isEn
+								? 'Motorcycle twist throttle grip. Drag right and hold to rev engine, release to snap back to idle.'
+								: 'Selongsong gas motor. Tarik dan tahan ke kanan untuk buka gas, lepas untuk kembali langsam.'}
+							aria-valuemin={0}
+							aria-valuemax={100}
+							aria-valuenow={Math.round(gripPull * 100)}
+							aria-valuetext={`${Math.round(gripPull * 100)}% gas, ${telemetry.rpm} RPM`}
+							onpointerdown={onThrottlePointerDown}
+							onpointermove={onThrottlePointerMove}
+							onpointerup={onThrottlePointerUp}
+							onpointercancel={onThrottlePointerUp}
+							onkeydown={onThrottleKeyDown}
+							onkeyup={onThrottleKeyUp}
+							class="relative h-15 w-full cursor-grab overflow-hidden rounded-xl border border-obsidian-border bg-obsidian-alt select-none touch-none focus-visible:outline-2 focus-visible:outline-accent {isPullingThrottle
+								? 'cursor-grabbing border-accent'
+								: ''}"
+						>
+							<!-- Active Electric Lime throttle tension fill -->
+							<div
+								aria-hidden="true"
+								class="pointer-events-none absolute inset-y-0 left-0 bg-accent/20 transition-[opacity] duration-150"
+								style:width={`${Math.max(12, gripPull * 100)}%`}
+								style:opacity={gripPull > 0.01 || telemetry.running ? 1 : 0.35}
+							></div>
+
+							<!-- Handlebar guide ticks -->
+							<div
+								aria-hidden="true"
+								class="pointer-events-none absolute inset-x-6 inset-y-0 flex items-center justify-between text-sm text-obsidian-muted tabular-nums"
+							>
+								<span>{isEn ? 'Idle' : 'Langsam'}</span>
+								<span class="hidden sm:inline">
+									{isPullingThrottle
+										? telemetry.isLimiter
+											? isEn
+												? 'Rev limiter cut!'
+												: 'Limiter puncak!'
+											: isEn
+												? 'Hold or release to hear decel burble'
+												: 'Tahan putaran atau lepas untuk efek blebek'
+										: isEn
+											? 'Pull & hold throttle grip ->'
+											: 'Tarik & tahan selongsong gas ->'}
+								</span>
+								<span class="font-semibold text-accent">{isEn ? 'Full gas' : 'Gas pol'}</span>
+							</div>
+
+							<!-- Sliding & rotating ribbed motorcycle rubber throttle sleeve -->
+							<div
+								aria-hidden="true"
+								class="pointer-events-none absolute top-1.5 bottom-1.5 flex w-24 items-center justify-between rounded-lg border border-accent/60 bg-obsidian px-2.5 text-obsidian-ink shadow-sm"
+								style:left={`calc(${gripPull} * (100% - 6.75rem) + 0.375rem)`}
+							>
+								<span class="h-7 w-1 rounded-full bg-accent"></span>
+								<div
+									class="flex flex-1 flex-col justify-center gap-1 px-2"
+									style:transform={`translateY(${((gripPull * 18) % 6) - 3}px)`}
+								>
+									<span class="h-0.5 w-full rounded-full bg-obsidian-ink/35"></span>
+									<span class="h-0.5 w-full rounded-full bg-accent/80"></span>
+									<span class="h-0.5 w-full rounded-full bg-obsidian-ink/35"></span>
+									<span class="h-0.5 w-full rounded-full bg-obsidian-ink/60"></span>
+								</div>
+								<span class="font-display text-sm font-bold text-accent tabular-nums">
+									{Math.round(gripPull * 100)}%
+								</span>
+							</div>
+						</div>
+
+						<p class="mt-2 text-sm text-obsidian-muted">
+							{#if telemetry.isOverrun}
+								<span class="font-medium text-accent">
+									{isEn
+										? 'Deceleration overrun active: unburned gas burble in pipe.'
+										: 'Efek lepas gas aktif: suara blebek dan kompresi balik di pipa.'}
+								</span>
+							{:else}
+								{isEn
+									? 'Tip: leave engine idling while changing baffle, barrel length, or dB killer to hear live tone differences.'
+									: 'Tips: biarkan mesin menyala langsam sambil mengganti sarangan, panjang tabung, atau dB killer untuk mendengar perubahan suara secara langsung.'}
+							{/if}
+						</p>
+					</div>
+
+					<!-- Live Acoustic DNA Meters derived from chosen parts -->
+					<div class="space-y-2.5 border-t border-obsidian-border pt-4">
+						<div class="flex flex-wrap items-baseline justify-between gap-2">
+							<span class="font-display text-sm font-bold text-obsidian-ink">
+								{isEn ? 'Acoustic character from selected parts' : 'Karakter suara dari kombinasi part'}
+							</span>
+							<span class="text-sm font-medium text-accent">
+								{acoustics.streetFriendly
+									? isEn
+										? 'Daily street friendly'
+										: 'Ramah harian jalan raya'
+									: isEn
+										? 'Closed-circuit / track tone'
+										: 'Karakter sirkuit / kompetisi'}
+							</span>
+						</div>
+
+						<p class="text-sm text-obsidian-muted">
+							{isEn ? acoustics.summaryEn : acoustics.summaryId}
+						</p>
+
+						<div class="grid gap-3 pt-1 sm:grid-cols-3">
+							<div>
+								<div class="flex justify-between text-sm">
+									<span class="text-obsidian-muted">{isEn ? 'Deep bass' : 'Bass bawah'}</span>
+									<span class="font-display font-bold text-obsidian-ink tabular-nums">{acoustics.bassPct}%</span>
+								</div>
+								<div class="mt-1 h-1.5 overflow-hidden rounded-full bg-obsidian-alt">
+									<div
+										class="h-full rounded-full bg-obsidian-ink transition-[width] duration-200"
+										style:width={`${acoustics.bassPct}%`}
+									></div>
+								</div>
+							</div>
+
+							<div>
+								<div class="flex justify-between text-sm">
+									<span class="text-obsidian-muted">{isEn ? 'Mid punch' : 'Padat tengah'}</span>
+									<span class="font-display font-bold text-obsidian-ink tabular-nums">{acoustics.midPunchPct}%</span>
+								</div>
+								<div class="mt-1 h-1.5 overflow-hidden rounded-full bg-obsidian-alt">
+									<div
+										class="h-full rounded-full bg-accent/85 transition-[width] duration-200"
+										style:width={`${acoustics.midPunchPct}%`}
+									></div>
+								</div>
+							</div>
+
+							<div>
+								<div class="flex justify-between text-sm">
+									<span class="text-obsidian-muted">{isEn ? 'High-rev bark' : 'Garing atas'}</span>
+									<span class="font-display font-bold text-accent tabular-nums">{acoustics.highCrispPct}%</span>
+								</div>
+								<div class="mt-1 h-1.5 overflow-hidden rounded-full bg-obsidian-alt">
+									<div
+										class="h-full rounded-full bg-accent transition-[width] duration-200"
+										style:width={`${acoustics.highCrispPct}%`}
+									></div>
+								</div>
+							</div>
+						</div>
+					</div>
+				{:else}
+					<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+						<div>
+							<div class="font-display text-base font-bold text-obsidian-ink">
+								{exhaustScope === 'header_only'
+									? isEn
+										? 'Standalone Header Pipe Preview'
+										: 'Pratinjau Khusus Leher Angsa (Header)'
+									: isEn
+										? 'Standalone Custom Heat Shield Preview'
+										: 'Pratinjau Khusus Tameng Knalpot Custom'}
+							</div>
+							<p class="mt-0.5 text-sm text-obsidian-muted">
+								{isEn
+									? '3D stage is isolating your selected component. Switch to Complete Exhaust or Silencer Only to test the twist-throttle sound simulator.'
+									: 'Panggung 3D sedang menampilkan komponen tunggal pilihanmu. Pindah ke Knalpot Utuh atau Silincer Saja bila ingin menguji simulasi tarik gas.'}
+							</p>
+						</div>
+						<button
+							type="button"
+							onclick={() => selectStandalonePart('silencer_only')}
+							class="shrink-0 cursor-pointer rounded-full bg-accent px-4 py-2 text-sm font-semibold text-accent-ink transition-[background-color] duration-150 hover:bg-accent-hover"
+						>
+							{isEn ? 'Test silencer sound ->' : 'Uji di silincer ->'}
+						</button>
+					</div>
+				{/if}
 			</div>
 		</div>
 
-		<!-- Right column: modular controls + specs + price summary -->
+		<!-- Right column: Sound-driven builder + Part-only customizer + Price summary -->
 		<form
 			onsubmit={(e) => {
 				e.preventDefault();
 				openSummary();
 			}}
-			class="space-y-6 rounded-2xl border border-border bg-surface p-6 lg:col-span-5"
+			class="space-y-5 rounded-2xl border border-border bg-surface p-5 sm:p-6 lg:col-span-5"
 		>
+			<!-- Top mode selector: Complete Sound-Driven Exhaust vs Standalone Custom Part -->
 			<div class="space-y-3">
+				<span class="block font-display text-sm font-bold text-ink">
+					{isEn ? 'Order mode' : 'Mode pemesanan'}
+				</span>
 				<div
 					role="group"
-					aria-label={isEn ? 'Base exhaust series' : 'Seri dasar knalpot'}
+					aria-label={isEn ? 'Select complete exhaust or standalone part' : 'Pilih knalpot utuh atau custom part saja'}
 					class="grid grid-cols-2 rounded-xl border border-border bg-surface-alt p-1"
 				>
 					<button
 						type="button"
-						aria-pressed={exhaustTier === 'standar_racing'}
-						onclick={() => applyTierPreset('standar_racing')}
-						class="cursor-pointer rounded-lg px-2.5 py-2 text-left transition-[background-color,color] duration-150 {exhaustTier ===
-						'standar_racing'
-							? 'bg-surface text-ink shadow-xs'
+						aria-pressed={!isPartOnlyMode}
+						onclick={() => setOrderMode('full')}
+						class="cursor-pointer rounded-lg px-3 py-2 text-left transition-[background-color,color] duration-150 {!isPartOnlyMode
+							? 'bg-obsidian text-obsidian-ink shadow-xs'
 							: 'text-ink-muted hover:text-ink'}"
 					>
-						<div class="text-sm font-semibold">
-							{isEn ? 'Standar Racing' : 'Standar Racing'}
+						<div class="font-display text-sm font-bold {!isPartOnlyMode ? 'text-accent' : ''}">
+							{isEn ? 'Complete Exhaust' : 'Knalpot Utuh'}
 						</div>
-						<div class="text-sm text-ink-muted tabular-nums">
-							{isEn ? 'From Rp290k' : 'Mulai Rp290rb'}
+						<div class="text-sm {!isPartOnlyMode ? 'text-obsidian-muted' : 'text-ink-muted'}">
+							{isEn ? 'Build by target sound' : 'Rakit dari resep suara'}
 						</div>
 					</button>
+
 					<button
 						type="button"
-						aria-pressed={exhaustTier === 'full_system_racing'}
-						onclick={() => applyTierPreset('full_system_racing')}
-						class="cursor-pointer rounded-lg px-2.5 py-2 text-left transition-[background-color,color] duration-150 {exhaustTier ===
-						'full_system_racing'
-							? 'bg-surface text-ink shadow-xs'
+						aria-pressed={isPartOnlyMode}
+						onclick={() => setOrderMode('part_only')}
+						class="cursor-pointer rounded-lg px-3 py-2 text-left transition-[background-color,color] duration-150 {isPartOnlyMode
+							? 'bg-obsidian text-obsidian-ink shadow-xs'
 							: 'text-ink-muted hover:text-ink'}"
 					>
-						<div class="text-sm font-semibold">
-							{isEn ? 'Full System / TIG' : 'Full System / TIG'}
+						<div class="font-display text-sm font-bold {isPartOnlyMode ? 'text-accent' : ''}">
+							{isEn ? 'Custom Part Only' : 'Custom Part Saja'}
 						</div>
-						<div class="text-sm text-ink-muted tabular-nums">
-							{isEn ? 'From Rp850k' : 'Mulai Rp850rb'}
+						<div class="text-sm {isPartOnlyMode ? 'text-obsidian-muted' : 'text-ink-muted'}">
+							{isEn ? 'Silencer, header, or shield' : 'Silincer, leher, atau tameng'}
 						</div>
 					</button>
 				</div>
 
+				{#if isPartOnlyMode}
+					<div>
+						<span class="block text-sm font-medium text-ink">
+							{isEn ? 'Choose component to customize' : 'Pilih bagian part yang ingin dipesan'}
+						</span>
+						<div
+							role="group"
+							aria-label={isEn ? 'Standalone exhaust component' : 'Komponen knalpot eceran'}
+							class="mt-1.5 grid grid-cols-3 rounded-xl border border-border bg-surface-alt p-1"
+						>
+							{#each [
+								{ id: 'silencer_only', idLabel: 'Silincer saja', enLabel: 'Silencer' },
+								{ id: 'header_only', idLabel: 'Leher saja', enLabel: 'Header pipe' },
+								{ id: 'heat_shield_only', idLabel: 'Tameng saja', enLabel: 'Heat shield' }
+							] as item}
+								<button
+									type="button"
+									aria-pressed={exhaustScope === item.id}
+									onclick={() => selectStandalonePart(item.id as StandalonePartScope)}
+									class="cursor-pointer rounded-lg px-2 py-2 text-sm font-semibold transition-[background-color,color] duration-150 {exhaustScope ===
+									item.id
+										? 'bg-obsidian text-accent shadow-xs'
+										: 'text-ink-muted hover:text-ink'}"
+								>
+									{isEn ? item.enLabel : item.idLabel}
+								</button>
+							{/each}
+						</div>
+					</div>
+				{/if}
+
 				<div>
 					<label for="quick-bike" class="block text-sm font-medium text-ink">
-						{isEn ? 'Quick fitment preset (PNP)' : 'Preset motor populer (PNP)'}
+						{isEn ? 'Motorcycle fitment preset (PNP)' : 'Preset motor populer (PNP)'}
 					</label>
 					<select
 						id="quick-bike"
@@ -870,265 +1438,534 @@
 					>
 						{#each bikePresets as bike}
 							<option value={bike.id}>
-								{bike.brand} {bike.label} ({bike.cc} cc · inlet {bike.inletMm}mm)
+								{bike.brand} {bike.label} ({bike.cc} cc · inlet {bike.inletMm} mm)
 							</option>
 						{/each}
 					</select>
 				</div>
 			</div>
 
-			<div
-				role="tablist"
-				aria-label={isEn ? 'Configuration sections' : 'Bagian konfigurasi'}
-				class="grid grid-cols-3 rounded-xl border border-border bg-surface-alt p-1"
-			>
-				{#each [
-					{ id: 'parts', idLabel: 'Bagian & warna', enLabel: 'Parts & color' },
-					{ id: 'sound', idLabel: 'Suara & grafir', enLabel: 'Sound & laser' },
-					{ id: 'specs', idLabel: 'Motor & kemas', enLabel: 'Bike & pack' }
-				] as tab}
+			<!-- Workflow Tabs -->
+			{#if !isPartOnlyMode}
+				<div
+					role="tablist"
+					aria-label={isEn ? 'Exhaust build steps' : 'Tahap perakitan knalpot'}
+					class="grid grid-cols-3 rounded-full border border-border bg-surface-alt p-1"
+				>
+					{#each [
+						{ id: 'sound', idLabel: 'Target suara', enLabel: 'Target sound' },
+						{ id: 'parts', idLabel: 'Racik part', enLabel: 'Mix parts' },
+						{ id: 'specs', idLabel: 'Motor & kemas', enLabel: 'Fit & pack' }
+					] as tab}
+						<button
+							type="button"
+							role="tab"
+							aria-selected={activeTab === tab.id}
+							onclick={() => (activeTab = tab.id as 'sound' | 'parts' | 'specs')}
+							class="cursor-pointer rounded-full px-2 py-2 text-sm font-semibold transition-[background-color,color] duration-150 {activeTab ===
+							tab.id
+								? 'bg-obsidian text-accent shadow-xs'
+								: 'text-ink-muted hover:text-ink'}"
+						>
+							{isEn ? tab.enLabel : tab.idLabel}
+						</button>
+					{/each}
+				</div>
+			{:else}
+				<div
+					role="tablist"
+					aria-label={isEn ? 'Part customization steps' : 'Tahap kustomisasi part'}
+					class="grid grid-cols-2 rounded-full border border-border bg-surface-alt p-1"
+				>
+					{#each [
+						{ id: 'parts', idLabel: 'Spesifikasi part', enLabel: 'Part specs' },
+						{ id: 'specs', idLabel: 'Motor & kemas', enLabel: 'Fit & pack' }
+					] as tab}
+						<button
+							type="button"
+							role="tab"
+							aria-selected={activeTab === tab.id}
+							onclick={() => (activeTab = tab.id as 'parts' | 'specs')}
+							class="cursor-pointer rounded-full px-2 py-2 text-sm font-semibold transition-[background-color,color] duration-150 {activeTab ===
+							tab.id
+								? 'bg-obsidian text-accent shadow-xs'
+								: 'text-ink-muted hover:text-ink'}"
+						>
+							{isEn ? tab.enLabel : tab.idLabel}
+						</button>
+					{/each}
+				</div>
+			{/if}
+
+			<!-- TAB 1: SOUND-GOAL PRESET RECIPES (Full Assembly Mode) -->
+			{#if !isPartOnlyMode && activeTab === 'sound'}
+				<div class="space-y-4">
+					<div>
+						<div class="flex items-baseline justify-between gap-2">
+							<span class="font-display text-sm font-bold text-ink">
+								{isEn ? 'Choose target sound recipe' : 'Pilih resep suara awal'}
+							</span>
+							{#if activeRecipeId === 'custom'}
+								<span class="text-sm font-semibold text-accent-strong">
+									{isEn ? 'Custom mixed parts' : 'Kombinasi part kustom'}
+								</span>
+							{/if}
+						</div>
+						<p class="mt-0.5 text-sm text-ink-muted">
+							{isEn
+								? 'Each preset combines matching header, barrel volume, baffle core, and tip. Fine-tune any part in Mix parts.'
+								: 'Setiap resep menggabungkan leher, panjang tabung, sarangan, dan moncong yang selaras. Kamu tetap bebas memodifikasi tiap part di tab Racik part.'}
+						</p>
+
+						<div
+							role="radiogroup"
+							aria-label={isEn ? 'Target sound recipes' : 'Resep karakter suara'}
+							class="mt-3 grid gap-2.5"
+						>
+							{#each soundRecipes as recipe}
+								{@const selected = activeRecipeId === recipe.id}
+								<button
+									type="button"
+									role="radio"
+									aria-checked={selected}
+									onclick={() => applySoundRecipe(recipe)}
+									class="cursor-pointer rounded-xl border p-3.5 text-left transition-[border-color,background-color] duration-150 {selected
+										? 'border-accent-border bg-accent-soft'
+										: 'border-border bg-surface hover:border-ink-muted'}"
+								>
+									<div class="flex items-baseline justify-between gap-2">
+										<span class="text-base font-semibold text-ink">
+											{isEn ? recipe.titleEn : recipe.titleId}
+										</span>
+										<span class="text-sm font-medium text-ink-muted">
+											{recipe.tier === 'standar_racing' ? 'Standar Racing' : 'Full System TIG'}
+										</span>
+									</div>
+									<p class="mt-1 text-sm text-ink">
+										{isEn ? recipe.soundGoalEn : recipe.soundGoalId}
+									</p>
+									<p class="mt-1 text-sm text-ink-muted">
+										{isEn ? recipe.recipeComboEn : recipe.recipeComboId}
+									</p>
+								</button>
+							{/each}
+						</div>
+					</div>
+
+					<div class="flex items-center justify-between rounded-xl bg-surface-alt px-4 py-3">
+						<div>
+							<label for="db-killer-sound" class="block text-sm font-medium text-ink">
+								{isEn ? 'Removable dB killer installed' : 'Pasang dB killer lepas-pasang'}
+							</label>
+							<span class="text-sm text-ink-muted">
+								{isEn ? 'Reduces top-end rasp by ~4 dBA.' : 'Meredam suara pecah atas sekitar 4 dBA.'}
+							</span>
+						</div>
+						<input
+							id="db-killer-sound"
+							type="checkbox"
+							bind:checked={dbKiller}
+							class="h-5 w-5 cursor-pointer accent-accent"
+						/>
+					</div>
+
+					<div>
+						<label for="laser-text-sound" class="block text-sm font-medium text-ink">
+							{isEn
+								? 'Custom laser engraving text (+Rp50.000, optional)'
+								: 'Teks grafir laser di knalpot (+Rp50.000, opsional)'}
+						</label>
+						<input
+							id="laser-text-sound"
+							bind:value={engravingText}
+							maxlength="26"
+							onfocus={() => {
+								cameraPreset = 'engraving';
+								stageRef?.focusPreset('engraving');
+							}}
+							placeholder={isEn ? 'Example: GARAGE 07' : 'Contoh: GARAGE 07'}
+							class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
+						/>
+					</div>
+
 					<button
 						type="button"
-						role="tab"
-						aria-selected={activeTab === tab.id}
-						onclick={() => (activeTab = tab.id as 'parts' | 'sound' | 'specs')}
-						class="cursor-pointer rounded-lg px-2 py-2 text-sm font-medium transition-[background-color,color] duration-150 {activeTab ===
-						tab.id
-							? 'bg-surface text-ink shadow-xs'
-							: 'text-ink-muted hover:text-ink'}"
+						onclick={() => (activeTab = 'parts')}
+						class="w-full cursor-pointer rounded-xl border border-border bg-surface-alt px-4 py-2.5 text-sm font-semibold text-ink transition-[border-color] duration-150 hover:border-ink-muted"
 					>
-						{isEn ? tab.enLabel : tab.idLabel}
+						{isEn
+							? 'Customize individual parts & colors ->'
+							: 'Modifikasi gabungan part & warna ->'}
 					</button>
-				{/each}
-			</div>
+				</div>
 
-			{#if activeTab === 'parts'}
+			<!-- TAB 2: MODULAR PART COMBINER (Full Assembly OR Standalone Part Specs) -->
+			{:else if activeTab === 'parts'}
 				<div class="space-y-5">
-					<div>
-						<label for="header-type" class="block text-sm font-medium text-ink">
-							{isEn ? 'Header / swan-neck pipe' : 'Leher angsa (header)'}
-						</label>
-						<select
-							id="header-type"
-							bind:value={headerType}
-							class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
-						>
-							<option value="bending_standard">
-								{exhaustTier === 'standar_racing'
-									? isEn
-										? 'PNP bent swan-neck (included)'
-										: 'Leher angsa bending PNP (termasuk)'
-									: isEn
-										? 'Standard bent swan-neck (+Rp220.000)'
-										: 'Leher angsa bending mulus (+Rp220.000)'}
-							</option>
-							<option value="pie_cut_tig">
-								{exhaustTier === 'standar_racing'
-									? isEn
-										? 'Pie-Cut TIG welded swan-neck (+Rp240.000)'
-										: 'Leher cacing las TIG pie-cut (+Rp240.000)'
-									: isEn
-										? 'Pie-Cut TIG welded swan-neck (+Rp380.000)'
-										: 'Leher cacing las TIG pie-cut (+Rp380.000)'}
-							</option>
-							<option value="slip_on">
-								{isEn ? 'Slip-On only (no header)' : 'Slip-On saja (tanpa leher)'}
-							</option>
-						</select>
-					</div>
-
-					<div class="grid gap-4 sm:grid-cols-2">
+					{#if exhaustScope !== 'heat_shield_only'}
 						<div>
-							<label for="silencer-shape" class="block text-sm font-medium text-ink">
-								{isEn ? 'Silencer profile' : 'Bentuk tabung silincer'}
-							</label>
-							<select
-								id="silencer-shape"
-								bind:value={silencerShape}
-								class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
-							>
-								<option value="round">{isEn ? 'Round cylinder' : 'Bulat (standar)'}</option>
-								<option value="oval">{isEn ? 'Oval (+Rp65.000)' : 'Oval (+Rp65.000)'}</option>
-								<option value="hexagonal">
-									{isEn ? 'Hexagonal racing (+Rp95.000)' : 'Hexagonal racing (+Rp95.000)'}
-								</option>
-							</select>
-						</div>
-
-						<div>
-							<label for="silencer-length" class="block text-sm font-medium text-ink">
-								{isEn ? 'Barrel length' : 'Panjang tabung'}
-							</label>
-							<select
-								id="silencer-length"
-								bind:value={silencerLengthCm}
-								class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink tabular-nums"
-							>
-								<option value={22}>22 cm ({isEn ? 'Shorty' : 'Pendek / garing'})</option>
-								<option value={28}>28 cm ({isEn ? 'Standard' : 'Standar'})</option>
-								<option value={35}>35 cm ({isEn ? 'Long +Rp45.000' : 'Panjang adem +Rp45.000'})</option>
-							</select>
-						</div>
-					</div>
-
-					<div class="grid gap-4 sm:grid-cols-2">
-						<div>
-							<label for="endcap-type" class="block text-sm font-medium text-ink">
-								{isEn ? 'End-cap / tip style' : 'Tutup / moncong belakang'}
-							</label>
-							<select
-								id="endcap-type"
-								bind:value={endCapType}
-								class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
-							>
-								<option value="copy_cms">
-									{isEn ? 'Copy CMS tip (+Rp45.000)' : 'Moncong Copy CMS (+Rp45.000)'}
-								</option>
-								<option value="moncong_jenong">
-									{isEn ? 'Domed Jenong tip (+Rp55.000)' : 'Moncong Jenong (+Rp55.000)'}
-								</option>
-								<option value="conical">{isEn ? 'Conical taper' : 'Kerucut (conical)'}</option>
-								<option value="slash_cut">
-									{isEn ? 'Slash-cut (+Rp35.000)' : 'Potong serong (+Rp35.000)'}
-								</option>
-								<option value="flat_cnc">
-									{isEn ? 'Flat CNC billet (+Rp60.000)' : 'Flat CNC billet (+Rp60.000)'}
-								</option>
-								<option value="carbon_tip">
-									{isEn ? 'Carbon tip (+Rp140.000)' : 'Tutup carbon (+Rp140.000)'}
-								</option>
-							</select>
-						</div>
-
-						<div>
-							<label for="heat-shield" class="block text-sm font-medium text-ink">
-								{isEn ? 'Side heat shield' : 'Tameng / cover knalpot'}
-							</label>
-							<select
-								id="heat-shield"
-								bind:value={heatShield}
-								class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
-							>
-								<option value="silver_metallic">
-									{isEn ? 'Laser-cut silver shield (+Rp55.000)' : 'Tameng laser-cut silver (+Rp55.000)'}
-								</option>
-								<option value="black_matte">
-									{isEn ? 'Laser-cut matte black (+Rp55.000)' : 'Tameng laser-cut hitam (+Rp55.000)'}
-								</option>
-								<option value="oem_cover">
-									{isEn ? 'OEM matte black cover (+Rp25.000)' : 'Cover OEM hitam (+Rp25.000)'}
-								</option>
-								<option value="carbon_look">
-									{isEn ? 'Carbon look shield (+Rp95.000)' : 'Tameng carbon look (+Rp95.000)'}
-								</option>
-								<option value="none">{isEn ? 'No shield (clean barrel)' : 'Tanpa tameng (polos)'}</option>
-							</select>
-						</div>
-					</div>
-
-					<div>
-						<label for="bracket-type" class="block text-sm font-medium text-ink">
-							{isEn ? 'Mounting bracket' : 'Dudukan bracket'}
-						</label>
-						<select
-							id="bracket-type"
-							bind:value={bracketType}
-							class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
-						>
-							<option value="matic_arm">
-								{isEn ? 'Matic arm (Beat / Vario / Mio)' : 'Lengan matic (Beat / Vario / Mio)'}
-							</option>
-							<option value="welded_tab">
-								{isEn ? 'Welded tab (NMAX / Aerox / PCX)' : 'Las pendek (NMAX / Aerox / PCX)'}
-							</option>
-							<option value="strap_clamp">
-								{isEn ? 'Strap clamp (+Rp35.000)' : 'Klem sabuk (+Rp35.000)'}
-							</option>
-						</select>
-					</div>
-
-					<div class="space-y-4 border-t border-border pt-4">
-						<div class="flex items-center justify-between gap-2">
-							<span class="text-sm font-semibold text-ink">
-								{isEn ? 'Color & surface finish' : 'Warna & finishing permukaan'}
+							<span class="block text-sm font-medium text-ink">
+								{isEn ? 'Construction series' : 'Kelas konstruksi bahan'}
 							</span>
-							<label class="inline-flex cursor-pointer items-center gap-2 text-sm text-ink-muted">
-								<input
-									type="checkbox"
-									bind:checked={unifiedFinish}
-									class="h-4 w-4 accent-accent"
-								/>
-								<span>{isEn ? 'Match all parts' : 'Samakan semua bagian'}</span>
-							</label>
-						</div>
-
-						{#if unifiedFinish}
-							<div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-								{#each finishOptions as opt}
-									<button
-										type="button"
-										onclick={() => (globalFinish = opt.id)}
-										class="flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-sm transition-[border-color,background-color] duration-150 {globalFinish ===
-										opt.id
-											? 'border-accent bg-accent-soft text-ink'
-											: 'border-border bg-surface text-ink-muted hover:border-ink-muted hover:text-ink'}"
-									>
-										<span
-											aria-hidden="true"
-											class="h-4 w-4 shrink-0 rounded-full border border-border"
-											style:background={opt.swatch}
-										></span>
-										<span class="truncate">{isEn ? opt.labelEn : opt.labelId}</span>
-									</button>
-								{/each}
+							<div
+								role="group"
+								aria-label={isEn ? 'Construction tier' : 'Kelas konstruksi'}
+								class="mt-1.5 grid grid-cols-2 rounded-xl border border-border bg-surface-alt p-1"
+							>
+								<button
+									type="button"
+									aria-pressed={exhaustTier === 'standar_racing'}
+									onclick={() => applyTierSeries('standar_racing')}
+									class="cursor-pointer rounded-lg px-2.5 py-2 text-left text-sm font-medium transition-[background-color,color] duration-150 {exhaustTier ===
+									'standar_racing'
+										? 'bg-surface text-ink shadow-xs'
+										: 'text-ink-muted hover:text-ink'}"
+								>
+									Standar Racing
+								</button>
+								<button
+									type="button"
+									aria-pressed={exhaustTier === 'full_system_racing'}
+									onclick={() => applyTierSeries('full_system_racing')}
+									class="cursor-pointer rounded-lg px-2.5 py-2 text-left text-sm font-medium transition-[background-color,color] duration-150 {exhaustTier ===
+									'full_system_racing'
+										? 'bg-surface text-ink shadow-xs'
+										: 'text-ink-muted hover:text-ink'}"
+								>
+									Full System / Pro TIG
+								</button>
 							</div>
-							{#if globalFinish === 'carbon_look' && headerType !== 'slip_on'}
-								<p class="text-sm text-warn">
-									{isEn
-										? 'Carbon look applies to silencer & end-cap; header stays metallic for heat durability.'
-										: 'Carbon diterapkan pada silincer & tutup; leher tetap metalik agar tahan panas.'}
-								</p>
-							{/if}
-						{:else}
-							{#if headerType !== 'slip_on'}
-								<div>
-									<span class="block text-sm font-medium text-ink-muted">
-										{isEn ? 'Header pipe color' : 'Warna leher angsa'}
-									</span>
-									<div class="mt-1.5 grid grid-cols-2 gap-2">
-										{#each finishOptions.filter((o) => o.allowOnHeader) as opt}
-											<button
-												type="button"
-												onclick={() => (headerFinish = opt.id)}
-												class="flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-sm transition-[border-color,background-color] duration-150 {headerFinish ===
-												opt.id
-													? 'border-accent bg-accent-soft text-ink'
-													: 'border-border bg-surface text-ink-muted hover:border-ink-muted hover:text-ink'}"
-											>
-												<span
-													aria-hidden="true"
-													class="h-4 w-4 shrink-0 rounded-full border border-border"
-													style:background={opt.swatch}
-												></span>
-												<span class="truncate">{isEn ? opt.labelEn : opt.labelId}</span>
-											</button>
-										{/each}
-									</div>
-								</div>
-							{/if}
+						</div>
+					{/if}
 
+					<!-- HEADER MODULE (Shown in Full Assembly and Header Only) -->
+					{#if exhaustScope === 'full_assembly' || exhaustScope === 'header_only'}
+						<div>
+							<label for="header-type" class="block text-sm font-medium text-ink">
+								{isEn ? 'Header / swan-neck preset' : 'Modul leher angsa (header)'}
+							</label>
+							<select
+								id="header-type"
+								bind:value={headerType}
+								onchange={() => {
+									if (exhaustScope === 'header_only') {
+										cameraPreset = 'header';
+										stageRef?.focusPreset('header');
+									}
+								}}
+								class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
+							>
+								<option value="bending_standard">
+									{exhaustScope === 'header_only'
+										? isEn
+											? 'Smooth CNC mandrel bend PNP'
+											: 'Leher bending mulus PNP (aliran harian stabil)'
+										: exhaustTier === 'standar_racing'
+											? isEn
+												? 'Smooth bent PNP header (included)'
+												: 'Leher bending mulus PNP (termasuk)'
+											: isEn
+												? 'Smooth bent header (+Rp220.000)'
+												: 'Leher bending mulus (+Rp220.000)'}
+								</option>
+								<option value="pie_cut_tig">
+									{exhaustScope === 'header_only'
+										? isEn
+											? 'Pie-Cut TIG lobster-weld header'
+											: 'Leher cacing las TIG pie-cut (respons RPM atas)'
+										: exhaustTier === 'standar_racing'
+											? isEn
+												? 'Pie-Cut TIG welded header (+Rp240.000)'
+												: 'Leher cacing las TIG pie-cut (+Rp240.000)'
+											: isEn
+												? 'Pie-Cut TIG welded header (+Rp380.000)'
+												: 'Leher cacing las TIG pie-cut (+Rp380.000)'}
+								</option>
+							</select>
+						</div>
+					{/if}
+
+					<!-- SILENCER & ACOUSTIC CHAMBER MODULE (Shown in Full Assembly and Silencer Only) -->
+					{#if exhaustScope === 'full_assembly' || exhaustScope === 'silencer_only'}
+						<div class="space-y-4 border-t border-border pt-4">
 							<div>
-								<span class="block text-sm font-medium text-ink-muted">
-									{isEn ? 'Silencer barrel color' : 'Warna tabung silincer'}
+								<span class="block text-sm font-semibold text-ink">
+									{isEn ? 'Quick acoustic chamber module' : 'Preset modul tabung & sarangan'}
 								</span>
-								<div class="mt-1.5 grid grid-cols-2 gap-2">
-									{#each finishOptions as opt}
+								<div class="mt-2 grid gap-2 sm:grid-cols-3">
+									{#each chamberPresets as cp}
+										{@const isChamberMatch =
+											silencerShape === cp.shape &&
+											silencerLengthCm === cp.lengthCm &&
+											baffleType === cp.baffle &&
+											dbKiller === cp.dbKiller}
 										<button
 											type="button"
-											onclick={() => (silencerFinish = opt.id)}
-											class="flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-sm transition-[border-color,background-color] duration-150 {silencerFinish ===
+											onclick={() => applyChamberPreset(cp)}
+											class="cursor-pointer rounded-xl border p-2.5 text-left transition-[border-color,background-color] duration-150 {isChamberMatch
+												? 'border-accent-border bg-accent-soft'
+												: 'border-border bg-surface hover:border-ink-muted'}"
+										>
+											<div class="text-sm font-semibold text-ink">
+												{isEn ? cp.titleEn : cp.titleId}
+											</div>
+											<div class="mt-0.5 text-sm text-ink-muted">
+												{isEn ? cp.noteEn : cp.noteId}
+											</div>
+										</button>
+									{/each}
+								</div>
+							</div>
+
+							<div class="grid gap-4 sm:grid-cols-2">
+								<div>
+									<label for="silencer-shape" class="block text-sm font-medium text-ink">
+										{isEn ? 'Silencer shape' : 'Bentuk tabung silincer'}
+									</label>
+									<select
+										id="silencer-shape"
+										bind:value={silencerShape}
+										class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
+									>
+										<option value="round">{isEn ? 'Round cylinder' : 'Bulat standar'}</option>
+										<option value="oval">{isEn ? 'Oval (+Rp65.000)' : 'Oval padat (+Rp65.000)'}</option>
+										<option value="hexagonal">
+											{isEn ? 'Hexagonal (+Rp95.000)' : 'Hexagonal (+Rp95.000)'}
+										</option>
+									</select>
+								</div>
+
+								<div>
+									<label for="silencer-length" class="block text-sm font-medium text-ink">
+										{isEn ? 'Barrel length' : 'Panjang tabung'}
+									</label>
+									<select
+										id="silencer-length"
+										bind:value={silencerLengthCm}
+										class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink tabular-nums"
+									>
+										<option value={22}>22 cm ({isEn ? 'Shorty crisp' : 'Pendek garing'})</option>
+										<option value={28}>28 cm ({isEn ? 'Mid punch' : 'Sedang padat'})</option>
+										<option value={35}>35 cm ({isEn ? 'Long deep +Rp45k' : 'Panjang adem +Rp45rb'})</option>
+									</select>
+								</div>
+							</div>
+
+							<div>
+								<span class="block text-sm font-medium text-ink">
+									{isEn ? 'Internal perforated core (Sarangan)' : 'Saringan dalam (Sarangan)'}
+								</span>
+								<div
+									role="group"
+									aria-label={isEn ? 'Baffle core type' : 'Tipe sarangan'}
+									class="mt-1.5 grid grid-cols-3 rounded-xl border border-border bg-surface-alt p-1"
+								>
+									{#each [
+										{ id: 'sarangan_full', idLabel: 'Full adem', enLabel: 'Full core' },
+										{ id: 'sarteng', idLabel: 'Sarteng (+20rb)', enLabel: 'Half (+20k)' },
+										{ id: 'bor_boran', idLabel: 'Bor-boran (+30rb)', enLabel: 'Drilled (+30k)' }
+									] as baf}
+										<button
+											type="button"
+											aria-pressed={baffleType === baf.id}
+											onclick={() => {
+												baffleType = baf.id as BaffleType;
+												if (baffleType === 'bor_boran') exhaustUsage = 'track_competition';
+											}}
+											class="cursor-pointer rounded-lg px-2 py-2 text-sm font-medium transition-[background-color,color] duration-150 {baffleType ===
+											baf.id
+												? 'bg-surface text-ink shadow-xs'
+												: 'text-ink-muted hover:text-ink'}"
+										>
+											{isEn ? baf.enLabel : baf.idLabel}
+										</button>
+									{/each}
+								</div>
+							</div>
+
+							<div class="grid gap-4 sm:grid-cols-2">
+								<div>
+									<label for="endcap-type" class="block text-sm font-medium text-ink">
+										{isEn ? 'End-cap / outlet tip' : 'Moncong belakang'}
+									</label>
+									<select
+										id="endcap-type"
+										bind:value={endCapType}
+										class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
+									>
+										<option value="copy_cms">
+											{isEn ? 'Copy CMS tip (+Rp45.000)' : 'Moncong Copy CMS (+Rp45.000)'}
+										</option>
+										<option value="moncong_jenong">
+											{isEn ? 'Domed Jenong (+Rp55.000)' : 'Moncong Jenong (+Rp55.000)'}
+										</option>
+										<option value="conical">{isEn ? 'Conical taper' : 'Kerucut (conical)'}</option>
+										<option value="slash_cut">
+											{isEn ? 'Slash-cut (+Rp35.000)' : 'Potong serong (+Rp35.000)'}
+										</option>
+										<option value="flat_cnc">
+											{isEn ? 'Flat CNC billet (+Rp60.000)' : 'Flat CNC billet (+Rp60.000)'}
+										</option>
+										<option value="carbon_tip">
+											{isEn ? 'Carbon tip (+Rp140.000)' : 'Tutup carbon (+Rp140.000)'}
+										</option>
+									</select>
+								</div>
+
+								<div>
+									<label for="bracket-type" class="block text-sm font-medium text-ink">
+										{isEn ? 'Mounting bracket' : 'Dudukan bracket'}
+									</label>
+									<select
+										id="bracket-type"
+										bind:value={bracketType}
+										class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
+									>
+										<option value="matic_arm">
+											{isEn ? 'Matic arm (Beat / Vario)' : 'Lengan matic (Beat / Vario)'}
+										</option>
+										<option value="welded_tab">
+											{isEn ? 'Welded ear (NMAX / Aerox)' : 'Kupingan las (NMAX / Aerox)'}
+										</option>
+										<option value="strap_clamp">
+											{isEn ? 'Strap clamp (+Rp35.000)' : 'Klem sabuk (+Rp35.000)'}
+										</option>
+									</select>
+								</div>
+							</div>
+
+							<div class="flex items-center justify-between rounded-xl bg-surface-alt px-4 py-3">
+								<div>
+									<label for="db-killer-parts" class="block text-sm font-medium text-ink">
+										{isEn ? 'Include removable dB killer' : 'Sertakan dB killer lepas-pasang'}
+									</label>
+									<span class="text-sm text-ink-muted">
+										{isEn ? 'Visible inside outlet camera.' : 'Tampak pada kamera Moncong & dB.'}
+									</span>
+								</div>
+								<input
+									id="db-killer-parts"
+									type="checkbox"
+									bind:checked={dbKiller}
+									class="h-5 w-5 cursor-pointer accent-accent"
+								/>
+							</div>
+						</div>
+					{/if}
+
+					<!-- HEAT SHIELD / TAMENG MODULE (Full Assembly, Silencer Only, OR Heat Shield Only) -->
+					{#if exhaustScope !== 'header_only'}
+						<div class="space-y-4 border-t border-border pt-4">
+							<div>
+								<label for="heat-shield" class="block text-sm font-medium text-ink">
+									{exhaustScope === 'heat_shield_only'
+										? isEn
+											? 'Heat shield model (includes stand-off bolts)'
+											: 'Model tameng knalpot (termasuk baut spacer stainless)'
+										: isEn
+											? 'Side heat shield / cover'
+											: 'Tameng pelindung samping'}
+								</label>
+								<select
+									id="heat-shield"
+									bind:value={heatShield}
+									class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
+								>
+									<option value="silver_metallic">
+										{exhaustScope === 'heat_shield_only'
+											? isEn
+												? 'Laser-cut brushed stainless (Rp125.000)'
+												: 'Plat laser-cut stainless silver (Rp125.000)'
+											: isEn
+												? 'Laser-cut silver shield (+Rp55.000)'
+												: 'Tameng laser-cut silver (+Rp55.000)'}
+									</option>
+									<option value="black_matte">
+										{exhaustScope === 'heat_shield_only'
+											? isEn
+												? 'Laser-cut matte black coat (Rp125.000)'
+												: 'Plat laser-cut hitam doff (Rp125.000)'
+											: isEn
+												? 'Laser-cut matte black (+Rp55.000)'
+												: 'Tameng laser-cut hitam (+Rp55.000)'}
+									</option>
+									<option value="carbon_look">
+										{exhaustScope === 'heat_shield_only'
+											? isEn
+												? 'Carbon weave heat shield (Rp165.000)'
+												: 'Tameng motif carbon (Rp165.000)'
+											: isEn
+												? 'Carbon look shield (+Rp95.000)'
+												: 'Tameng motif carbon (+Rp95.000)'}
+									</option>
+									<option value="oem_cover">
+										{exhaustScope === 'heat_shield_only'
+											? isEn
+												? 'OEM ribbed matte cover (Rp85.000)'
+												: 'Cover model OEM hitam (Rp85.000)'
+											: isEn
+												? 'OEM matte black cover (+Rp25.000)'
+												: 'Cover OEM hitam (+Rp25.000)'}
+									</option>
+									{#if exhaustScope !== 'heat_shield_only'}
+										<option value="none">
+											{isEn ? 'No heat shield (clean barrel)' : 'Tanpa tameng (tabung polos)'}
+										</option>
+									{/if}
+								</select>
+							</div>
+
+							{#if engravingApplicable}
+								<div>
+									<label for="part-engraving" class="block text-sm font-medium text-ink">
+										{isEn
+											? 'Laser engraving text (+Rp50.000, optional)'
+											: 'Teks grafir laser (+Rp50.000, opsional)'}
+									</label>
+									<input
+										id="part-engraving"
+										bind:value={engravingText}
+										maxlength="26"
+										onfocus={() => {
+											cameraPreset = 'engraving';
+											stageRef?.focusPreset('engraving');
+										}}
+										placeholder={isEn ? 'Leave blank for no engraving' : 'Kosongkan bila tanpa grafir'}
+										class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
+									/>
+								</div>
+							{/if}
+						</div>
+					{/if}
+
+					<!-- SURFACE FINISH SWATCHES (When applicable to header or silencer) -->
+					{#if exhaustScope !== 'heat_shield_only'}
+						<div class="space-y-4 border-t border-border pt-4">
+							<div class="flex items-center justify-between gap-2">
+								<span class="text-sm font-semibold text-ink">
+									{isEn ? 'Surface finish' : 'Warna & finishing logam'}
+								</span>
+								{#if exhaustScope === 'full_assembly' || exhaustScope === 'silencer_only'}
+									<label class="inline-flex cursor-pointer items-center gap-2 text-sm text-ink-muted">
+										<input
+											type="checkbox"
+											bind:checked={unifiedFinish}
+											class="h-4 w-4 accent-accent"
+										/>
+										<span>{isEn ? 'Match parts' : 'Seragamkan warna'}</span>
+									</label>
+								{/if}
+							</div>
+
+							{#if exhaustScope === 'header_only'}
+								<div class="grid grid-cols-2 gap-2">
+									{#each finishOptions.filter((o) => o.allowOnHeader) as opt}
+										<button
+											type="button"
+											onclick={() => (headerFinish = opt.id)}
+											class="flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-sm transition-[border-color,background-color] duration-150 {headerFinish ===
 											opt.id
-												? 'border-accent bg-accent-soft text-ink'
+												? 'border-accent-border bg-accent-soft text-ink'
 												: 'border-border bg-surface text-ink-muted hover:border-ink-muted hover:text-ink'}"
 										>
 											<span
@@ -1140,21 +1977,73 @@
 										</button>
 									{/each}
 								</div>
-							</div>
+							{:else if unifiedFinish}
+								<div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+									{#each finishOptions as opt}
+										<button
+											type="button"
+											onclick={() => (globalFinish = opt.id)}
+											class="flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-sm transition-[border-color,background-color] duration-150 {globalFinish ===
+											opt.id
+												? 'border-accent-border bg-accent-soft text-ink'
+												: 'border-border bg-surface text-ink-muted hover:border-ink-muted hover:text-ink'}"
+										>
+											<span
+												aria-hidden="true"
+												class="h-4 w-4 shrink-0 rounded-full border border-border"
+												style:background={opt.swatch}
+											></span>
+											<span class="truncate">{isEn ? opt.labelEn : opt.labelId}</span>
+										</button>
+									{/each}
+								</div>
+								{#if globalFinish === 'carbon_look' && exhaustScope === 'full_assembly'}
+									<p class="text-sm text-warn">
+										{isEn
+											? 'Carbon applies to silencer & tip; header remains metallic for heat safety.'
+											: 'Carbon diterapkan di silincer & moncong; leher tetap metalik agar tahan suhu mesin.'}
+									</p>
+								{/if}
+							{:else}
+								{#if exhaustScope === 'full_assembly'}
+									<div>
+										<span class="block text-sm font-medium text-ink-muted">
+											{isEn ? 'Header pipe color' : 'Warna leher angsa'}
+										</span>
+										<div class="mt-1.5 grid grid-cols-2 gap-2">
+											{#each finishOptions.filter((o) => o.allowOnHeader) as opt}
+												<button
+													type="button"
+													onclick={() => (headerFinish = opt.id)}
+													class="flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-sm transition-[border-color,background-color] duration-150 {headerFinish ===
+													opt.id
+														? 'border-accent-border bg-accent-soft text-ink'
+														: 'border-border bg-surface text-ink-muted hover:border-ink-muted hover:text-ink'}"
+												>
+													<span
+														aria-hidden="true"
+														class="h-4 w-4 shrink-0 rounded-full border border-border"
+														style:background={opt.swatch}
+													></span>
+													<span class="truncate">{isEn ? opt.labelEn : opt.labelId}</span>
+												</button>
+											{/each}
+										</div>
+									</div>
+								{/if}
 
-							{#if endCapType !== 'carbon_tip'}
 								<div>
 									<span class="block text-sm font-medium text-ink-muted">
-										{isEn ? 'End-cap color' : 'Warna tutup belakang'}
+										{isEn ? 'Silencer barrel color' : 'Warna tabung silincer'}
 									</span>
 									<div class="mt-1.5 grid grid-cols-2 gap-2">
 										{#each finishOptions as opt}
 											<button
 												type="button"
-												onclick={() => (endCapFinish = opt.id)}
-												class="flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-sm transition-[border-color,background-color] duration-150 {endCapFinish ===
+												onclick={() => (silencerFinish = opt.id)}
+												class="flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-sm transition-[border-color,background-color] duration-150 {silencerFinish ===
 												opt.id
-													? 'border-accent bg-accent-soft text-ink'
+													? 'border-accent-border bg-accent-soft text-ink'
 													: 'border-border bg-surface text-ink-muted hover:border-ink-muted hover:text-ink'}"
 											>
 												<span
@@ -1167,151 +2056,39 @@
 										{/each}
 									</div>
 								</div>
+
+								{#if endCapType !== 'carbon_tip'}
+									<div>
+										<span class="block text-sm font-medium text-ink-muted">
+											{isEn ? 'End-cap color' : 'Warna moncong belakang'}
+										</span>
+										<div class="mt-1.5 grid grid-cols-2 gap-2">
+											{#each finishOptions as opt}
+												<button
+													type="button"
+													onclick={() => (endCapFinish = opt.id)}
+													class="flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-sm transition-[border-color,background-color] duration-150 {endCapFinish ===
+													opt.id
+														? 'border-accent-border bg-accent-soft text-ink'
+														: 'border-border bg-surface text-ink-muted hover:border-ink-muted hover:text-ink'}"
+												>
+													<span
+														aria-hidden="true"
+														class="h-4 w-4 shrink-0 rounded-full border border-border"
+														style:background={opt.swatch}
+													></span>
+													<span class="truncate">{isEn ? opt.labelEn : opt.labelId}</span>
+												</button>
+											{/each}
+										</div>
+									</div>
+								{/if}
 							{/if}
-						{/if}
-					</div>
+						</div>
+					{/if}
 				</div>
-			{:else if activeTab === 'sound'}
-				<div class="space-y-5">
-					<div>
-						<span class="block text-sm font-medium text-ink">
-							{isEn ? 'Internal baffle core (Sarangan)' : 'Tipe saringan dalam (Sarangan)'}
-						</span>
-						<div
-							role="group"
-							aria-label={isEn ? 'Internal baffle type' : 'Tipe sarangan'}
-							class="mt-1.5 grid grid-cols-3 rounded-xl border border-border bg-surface-alt p-1"
-						>
-							{#each [
-								{ id: 'sarangan_full', idLabel: 'Sarangan full', enLabel: 'Full baffle' },
-								{ id: 'sarteng', idLabel: 'Sarteng (+20rb)', enLabel: 'Half (+20k)' },
-								{ id: 'bor_boran', idLabel: 'Bor-boran (+30rb)', enLabel: 'Drilled (+30k)' }
-							] as baf}
-								<button
-									type="button"
-									aria-pressed={baffleType === baf.id}
-									onclick={() => selectBaffleType(baf.id as BaffleType)}
-									class="cursor-pointer rounded-lg px-2 py-2 text-sm font-medium transition-[background-color,color] duration-150 {baffleType ===
-									baf.id
-										? 'bg-surface text-ink shadow-xs'
-										: 'text-ink-muted hover:text-ink'}"
-								>
-									{isEn ? baf.enLabel : baf.idLabel}
-								</button>
-							{/each}
-						</div>
-					</div>
 
-					<div>
-						<span class="block text-sm font-medium text-ink">
-							{isEn ? 'Sound character preset' : 'Karakter suara knalpot'}
-						</span>
-						<div class="mt-2 grid gap-2">
-							{#each [
-								{
-									id: 'bass_adem',
-									titleId: 'Bass adem (harian)',
-									titleEn: 'Deep quiet bass (daily)',
-									descId: 'Saringan penuh, tabung 35 cm, ramah lingkungan jalan raya.',
-									descEn: 'Full baffle, 35 cm barrel, street-friendly tone.'
-								},
-								{
-									id: 'bass_padat',
-									titleId: 'Bass padat',
-									titleEn: 'Punchy mid-bass',
-									descId: 'Saringan setengah, tabung 28 cm, bulat berisi di RPM menengah.',
-									descEn: 'Half baffle, 28 cm barrel, rich mid-RPM punch.'
-								},
-								{
-									id: 'garing_racing',
-									titleId: 'Garing / kompetisi',
-									titleEn: 'Crisp high-rev / track',
-									descId: 'Tabung pendek 22 cm free-flow, khusus sirkuit dan kompetisi.',
-									descEn: 'Shorty 22 cm free-flow, intended for closed-circuit track.'
-								}
-							] as prof}
-								<button
-									type="button"
-									onclick={() => selectSoundProfile(prof.id as SoundProfile)}
-									class="cursor-pointer rounded-xl border p-3 text-left transition-[border-color,background-color] duration-150 {soundProfile ===
-									prof.id
-										? 'border-accent bg-accent-soft'
-										: 'border-border bg-surface hover:border-ink-muted'}"
-								>
-									<div class="text-base font-semibold text-ink">
-										{isEn ? prof.titleEn : prof.titleId}
-									</div>
-									<div class="mt-0.5 text-sm text-ink-muted">
-										{isEn ? prof.descEn : prof.descId}
-									</div>
-								</button>
-							{/each}
-						</div>
-					</div>
-
-					<div class="flex items-center justify-between rounded-xl border border-border bg-surface-alt px-4 py-3">
-						<div>
-							<label for="db-killer-toggle" class="block text-sm font-medium text-ink">
-								{isEn ? 'Install removable dB killer' : 'Pasang dB killer (bisa lepas-pasang)'}
-							</label>
-							<span class="text-sm text-ink-muted">
-								{isEn ? 'Visible in the Outlet camera angle.' : 'Terlihat langsung di sudut kamera Tutup & dB.'}
-							</span>
-						</div>
-						<input
-							id="db-killer-toggle"
-							type="checkbox"
-							bind:checked={dbKiller}
-							class="h-5 w-5 cursor-pointer accent-accent"
-						/>
-					</div>
-
-					<div>
-						<label for="exhaust-usage" class="block text-sm font-medium text-ink">
-							{isEn ? 'Usage classification' : 'Kategori penggunaan'}
-						</label>
-						<select
-							id="exhaust-usage"
-							bind:value={exhaustUsage}
-							class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
-						>
-							<option value="daily_street">
-								{isEn ? 'Daily street (noise compliant)' : 'Harian / jalan raya (ramah kebisingan)'}
-							</option>
-							<option value="track_competition">
-								{isEn ? 'Track / closed competition' : 'Balap / sirkuit / kompetisi'}
-							</option>
-						</select>
-						{#if exhaustUsage === 'track_competition'}
-							<p class="mt-1.5 text-sm text-warn">
-								{isEn
-									? 'Compliance note: competition variants are intended for closed circuits only.'
-									: 'Catatan kepatuhan: varian kompetisi hanya disarankan untuk penggunaan sirkuit tertutup.'}
-							</p>
-						{/if}
-					</div>
-
-					<div>
-						<label for="silincer-laser" class="block text-sm font-medium text-ink">
-							{isEn
-								? 'Silencer laser engraving text (+Rp50.000, optional)'
-								: 'Teks grafir laser silincer (+Rp50.000, opsional)'}
-						</label>
-						<input
-							id="silincer-laser"
-							bind:value={engravingText}
-							maxlength="26"
-							onfocus={() => (cameraPreset = 'engraving')}
-							placeholder="Contoh: NMAX GARAGE 07"
-							class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
-						/>
-						<p class="mt-1 text-sm text-ink-muted">
-							{isEn
-								? 'Updates live on the 3D barrel. Leave empty to remove laser fee.'
-								: 'Langsung tampil pada tabung 3D. Kosongkan jika tanpa biaya grafir.'}
-						</p>
-					</div>
-				</div>
+			<!-- TAB 3: BIKE FITMENT, POLOS/BRANDED PACKAGING & NOTES -->
 			{:else}
 				<div class="space-y-4">
 					<div class="grid gap-4 sm:grid-cols-2">
@@ -1328,7 +2105,7 @@
 						</div>
 						<div>
 							<label for="vehicle-model" class="block text-sm font-medium text-ink">
-								{isEn ? 'Model / series' : 'Tipe / model'}
+								{isEn ? 'Model / series' : 'Tipe motor'}
 							</label>
 							<input
 								id="vehicle-model"
@@ -1355,7 +2132,7 @@
 						</div>
 						<div>
 							<label for="engine-cc" class="block text-sm font-medium text-ink">
-								{isEn ? 'Engine (cc)' : 'Kapasitas (cc)'}
+								{isEn ? 'Engine (cc)' : 'Mesin (cc)'}
 							</label>
 							<input
 								id="engine-cc"
@@ -1368,7 +2145,13 @@
 						</div>
 						<div>
 							<label for="inlet-mm" class="block text-sm font-medium text-ink">
-								{isEn ? 'Inlet (mm)' : 'Inlet (mm)'}
+								{exhaustScope === 'header_only'
+									? isEn
+										? 'Outlet (mm)'
+										: 'Outlet (mm)'
+									: isEn
+										? 'Inlet (mm)'
+										: 'Inlet (mm)'}
 							</label>
 							<select
 								id="inlet-mm"
@@ -1410,9 +2193,36 @@
 						</div>
 					</div>
 
+					{#if canSimulateSound}
+						<div>
+							<label for="exhaust-usage" class="block text-sm font-medium text-ink">
+								{isEn ? 'Usage classification' : 'Peruntukan pemakaian'}
+							</label>
+							<select
+								id="exhaust-usage"
+								bind:value={exhaustUsage}
+								class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
+							>
+								<option value="daily_street">
+									{isEn ? 'Daily street (noise compliant)' : 'Harian jalan raya (ramah kebisingan)'}
+								</option>
+								<option value="track_competition">
+									{isEn ? 'Track / closed circuit' : 'Balap / sirkuit tertutup'}
+								</option>
+							</select>
+							{#if exhaustUsage === 'track_competition'}
+								<p class="mt-1.5 text-sm text-warn">
+									{isEn
+										? 'Compliance notice: competition variants are built for closed circuits only.'
+										: 'Catatan kepatuhan: spek kompetisi hanya disarankan untuk sirkuit tertutup.'}
+								</p>
+							{/if}
+						</div>
+					{/if}
+
 					<div>
 						<label for="exhaust-packaging" class="block text-sm font-medium text-ink">
-							{isEn ? 'Packaging option' : 'Opsi kemasan pengiriman'}
+							{isEn ? 'Packaging instruction (QC verified)' : 'Standar kemasan pengiriman (diverifikasi QC)'}
 						</label>
 						<select
 							id="exhaust-packaging"
@@ -1420,73 +2230,106 @@
 							class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink"
 						>
 							<option value="plain">
-								{isEn ? 'Plain unbranded box' : 'Polos (kardus netral tanpa logo)'}
+								{isEn ? 'Plain unbranded box (Rp0)' : 'Polos tanpa merek (Rp0)'}
 							</option>
 							<option value="maker_branded">
-								{isEn ? 'maker.id standard branding' : 'Branding maker.id'}
+								{isEn ? 'maker.id standard branding (Rp0)' : 'Branding standar maker.id (Rp0)'}
 							</option>
 							<option value="custom_branded">
 								{isEn
-									? 'Custom client logo (+Rp20.000/unit)'
+									? 'Custom client branding (+Rp20.000/unit)'
 									: 'Custom branding logo klien (+Rp20.000/unit)'}
 							</option>
 						</select>
 					</div>
 
+					{#if !mandatoryWoodCrating}
+						<label class="flex cursor-pointer items-center justify-between rounded-xl bg-surface-alt px-4 py-3">
+							<div>
+								<span class="block text-sm font-medium text-ink">
+									{isEn ? 'Add optional wood crating (+Rp35.000)' : 'Tambah packing kayu ekstra (+Rp35.000)'}
+								</span>
+								<span class="text-sm text-ink-muted">
+									{isEn
+										? 'Optional for standalone heat shield plate.'
+										: 'Opsional untuk pengiriman tameng plat ringan.'}
+								</span>
+							</div>
+							<input
+								type="checkbox"
+								bind:checked={optionalWoodCrating}
+								class="h-5 w-5 accent-accent"
+							/>
+						</label>
+					{/if}
+
 					<div>
 						<label for="exhaust-notes" class="block text-sm font-medium text-ink">
-							{isEn ? 'Workshop notes (optional)' : 'Catatan untuk bengkel (opsional)'}
+							{isEn ? 'Workshop technical notes (optional)' : 'Catatan khusus bengkel (opsional)'}
 						</label>
 						<textarea
 							id="exhaust-notes"
 							rows="2"
 							bind:value={notes}
 							placeholder={isEn
-								? 'e.g. Bore-up 180cc, needs O2 sensor bung'
-								: 'Contoh: Mesin bore-up 180cc, butuh lubang sensor O2'}
+								? 'Example: Bore-up 180cc, include O2 sensor bung'
+								: 'Contoh: Mesin bore-up 180cc, minta lubang sensor O2 atau jarak baut tameng 19 cm'}
 							class="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2 text-base text-ink"
 						></textarea>
 					</div>
 				</div>
 			{/if}
 
-			<!-- Price breakdown & single Primary CTA -->
-			<div class="space-y-3 rounded-xl bg-surface-alt p-4">
+			<!-- Jet-Black Obsidian Price breakdown & Electric Lime Primary CTA -->
+			<div class="space-y-3 rounded-2xl border border-obsidian-border bg-obsidian p-4 text-obsidian-ink">
 				<div class="space-y-1 text-sm tabular-nums">
-					<div class="flex justify-between text-ink-muted">
-						<span>{isEn ? 'Base + modular parts' : 'Dasar + part modular'}</span>
-						<span>{formatIdr(unitPriceIdr)} x {safeQty}</span>
+					<div class="flex justify-between text-obsidian-muted">
+						<span>{scopeLabel(exhaustScope)}</span>
+						<span class="text-obsidian-ink">{formatIdr(unitPriceIdr)} x {safeQty}</span>
 					</div>
 					{#if discountPct > 0}
-						<div class="flex justify-between text-ok">
-							<span>{isEn ? `Community tier discount (${discountPct}%)` : `Diskon kuantitas (${discountPct}%)`}</span>
+						<div class="flex justify-between text-accent">
+							<span>
+								{isEn
+									? `Quantity tier discount (${discountPct}%)`
+									: `Diskon kuantitas (${discountPct}%)`}
+							</span>
 							<span>-{formatIdr(unitPriceIdr * safeQty - subtotalIdr)}</span>
 						</div>
 					{/if}
-					{#if packagingFeeIdr > 0}
-						<div class="flex justify-between text-ink-muted">
-							<span>{isEn ? 'Custom branding packaging' : 'Kemasan custom branding'}</span>
-							<span>{formatIdr(packagingFeeIdr)}</span>
+					<div class="flex justify-between text-obsidian-muted">
+						<span>{packagingLabel(packagingType)}</span>
+						<span class="text-obsidian-ink">{formatIdr(packagingFeeIdr)}</span>
+					</div>
+					{#if useWoodCrating}
+						<div class="flex justify-between text-obsidian-muted">
+							<span>
+								{mandatoryWoodCrating
+									? isEn
+										? 'Mandatory wood crating & cargo guard'
+										: 'Packing kayu wajib & proteksi kargo'
+									: isEn
+										? 'Optional wood crating'
+										: 'Packing kayu tambahan'}
+							</span>
+							<span class="text-obsidian-ink">{formatIdr(woodCratingFeeIdr)}</span>
 						</div>
 					{/if}
-					<div class="flex justify-between text-ink-muted">
-						<span>{isEn ? 'Mandatory wood crating' : 'Packing kayu wajib'}</span>
-						<span>{formatIdr(WOOD_CRATING_IDR)}</span>
-					</div>
 				</div>
 
-				<div class="flex items-center justify-between gap-4 border-t border-border pt-3">
+				<div class="flex items-center justify-between gap-4 border-t border-obsidian-border pt-3">
 					<div>
-						<div class="text-sm text-ink-muted">{isEn ? 'Estimated total' : 'Estimasi total'}</div>
-						<div class="text-lg font-bold text-ink tabular-nums">
+						<div class="text-sm text-obsidian-muted">{isEn ? 'Estimated total' : 'Estimasi total'}</div>
+						<div class="font-display text-lg font-bold text-accent tabular-nums">
 							{formatIdr(estimatedTotalIdr)}
 						</div>
 					</div>
 					<button
 						type="submit"
-						class="cursor-pointer rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink transition-[background-color] duration-150 hover:bg-accent-hover"
+						class="inline-flex cursor-pointer items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink transition-[background-color,transform] duration-150 hover:bg-accent-hover active:scale-[0.98]"
 					>
-						{isEn ? 'Review brief & proofing' : 'Tinjau brief & proofing'}
+						<span>{isEn ? 'Review brief & order' : 'Tinjau brief & pesan'}</span>
+						<span aria-hidden="true">&rarr;</span>
 					</button>
 				</div>
 			</div>
@@ -1496,24 +2339,24 @@
 
 <dialog
 	bind:this={summaryDialog}
-	class="m-auto w-full max-w-xl rounded-2xl border border-border bg-surface p-6 text-ink backdrop:bg-black/50"
+	class="m-auto w-full max-w-xl rounded-2xl border border-border bg-surface p-6 text-ink backdrop:bg-black/60"
 >
 	<div class="space-y-4">
 		<div class="flex items-start justify-between gap-4">
 			<div>
-				<h2 class="text-lg font-semibold text-ink">
-					{isEn ? 'Production Ticket Brief Preview' : 'Ringkasan Brief Tiket Produksi'}
+				<h2 class="font-display text-lg font-bold text-ink">
+					{isEn ? 'Production Brief & Digital Proofing' : 'Ringkasan Pesanan & Digital Proofing'}
 				</h2>
 				<p class="mt-0.5 text-sm text-ink-muted">
 					{isEn
-						? 'Sent to your verified exhaust workshop partner for digital proofing before welding.'
-						: 'Dikirim ke Mitra bengkel knalpot untuk digital proofing sebelum proses las dimulai.'}
+						? 'Verified workshop sends dimension sketch & laser layout for your approval before welding.'
+						: 'Mitra bengkel mengirim sketsa ukuran & posisi grafir untuk kamu setujui sebelum las dimulai.'}
 				</p>
 			</div>
 			<button
 				type="button"
 				onclick={() => summaryDialog?.close()}
-				class="cursor-pointer rounded-lg border border-border px-2.5 py-1 text-sm text-ink-muted hover:text-ink"
+				class="cursor-pointer rounded-lg border border-border px-2.5 py-1 text-sm text-ink-muted transition-[color,border-color] duration-150 hover:border-ink-muted hover:text-ink"
 			>
 				{isEn ? 'Close' : 'Tutup'}
 			</button>
@@ -1522,66 +2365,150 @@
 		{#if capturedSnapshot}
 			<img
 				src={capturedSnapshot}
-				alt={isEn ? '3D exhaust configuration snapshot' : 'Tangkapan pratinjau 3D knalpot'}
-				class="w-full rounded-xl border border-border bg-surface-alt object-contain"
+				alt={isEn ? '3D exhaust configuration snapshot' : 'Pratinjau 3D konfigurasi knalpot'}
+				class="max-h-56 w-full rounded-xl border border-border bg-surface-alt object-contain"
 			/>
 		{/if}
 
-		<div class="grid grid-cols-2 gap-3 text-sm">
+		<div class="grid grid-cols-2 gap-3 border-y border-border py-3 text-sm">
 			<div>
-				<div class="text-ink-muted">{isEn ? 'Vehicle' : 'Motor'}</div>
-				<div class="font-medium text-ink">
-					{briefPayload.vehicle_brand} {briefPayload.vehicle_model} ({briefPayload.vehicle_year}, {briefPayload.engine_cc} cc)
+				<div class="text-ink-muted">{isEn ? 'Order scope' : 'Cakupan pesanan'}</div>
+				<div class="font-semibold text-ink">{scopeLabel(exhaustScope)}</div>
+			</div>
+			<div>
+				<div class="text-ink-muted">{isEn ? 'Vehicle fitment' : 'Spesifikasi motor'}</div>
+				<div class="font-medium text-ink tabular-nums">
+					{briefPayload.vehicle_brand} {briefPayload.vehicle_model} ({briefPayload.vehicle_year} · {briefPayload.engine_cc} cc · {briefPayload.inlet_mm} mm)
 				</div>
 			</div>
 			<div>
-				<div class="text-ink-muted">{isEn ? 'Packaging' : 'Kemasan'}</div>
-				<div class="font-medium text-ink">{packagingType}</div>
-			</div>
-			<div>
-				<div class="text-ink-muted">{isEn ? 'Modular parts' : 'Rakitan bagian'}</div>
+				<div class="text-ink-muted">
+					{canSimulateSound
+						? isEn
+							? 'Sound & parts'
+							: 'Arah suara & part'
+						: isEn
+							? 'Component finish'
+							: 'Detail komponen'}
+				</div>
 				<div class="font-medium text-ink">
-					{parts.header_type}, {parts.silencer_shape} {parts.silencer_length_cm}cm, {parts.end_cap_type}
+					{#if exhaustScope === 'header_only'}
+						{parts.header_type === 'pie_cut_tig' ? 'Pie-Cut TIG' : 'Bending PNP'} · {finishLabel(parts.header_finish)}
+					{:else if exhaustScope === 'heat_shield_only'}
+						{parts.heat_shield} {hasEngraving ? `· Grafir "${engravingText.trim()}"` : ''}
+					{:else}
+						{parts.silencer_shape} {parts.silencer_length_cm} cm · {parts.baffle_type} · {parts.end_cap_type}
+					{/if}
 				</div>
 			</div>
 			<div>
-				<div class="text-ink-muted">{isEn ? 'Total estimate' : 'Estimasi total'}</div>
-				<div class="font-semibold text-ink tabular-nums">
+				<div class="text-ink-muted">{isEn ? 'Packaging & QC' : 'Kemasan & QC'}</div>
+				<div class="font-medium text-ink">{packagingLabel(packagingType)}</div>
+			</div>
+		</div>
+
+		<div class="flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-surface-alt px-4 py-3 text-sm tabular-nums">
+			<div>
+				<span class="text-ink-muted">{isEn ? 'Total estimate' : 'Estimasi total'} ({safeQty} unit): </span>
+				<span class="text-lg font-bold text-ink">
 					{formatIdr(serverEstimate ? serverEstimate.total_idr : estimatedTotalIdr)}
-				</div>
+				</span>
+			</div>
+			<div>
 				{#if estimateStatus === 'loading'}
-					<div class="mt-0.5 text-sm text-ink-muted">
-						{isEn ? 'Verifying price with server...' : 'Memverifikasi harga ke server...'}
-					</div>
+					<span class="text-ink-muted">
+						{isEn ? 'Verifying with server...' : 'Memverifikasi harga server...'}
+					</span>
 				{:else if estimateStatus === 'verified' && serverEstimate}
-					<div class="mt-0.5 text-sm text-ok tabular-nums">
+					<span class="font-medium text-ok">
 						{isEn
-							? `Server verified · SLA ${serverEstimate.estimated_sla_days} days`
+							? `Verified · SLA ${serverEstimate.estimated_sla_days} days`
 							: `Terverifikasi server · SLA ${serverEstimate.estimated_sla_days} hari`}
-					</div>
-				{:else if estimateStatus === 'error'}
-					<div class="mt-0.5 text-sm text-ink-muted">
+					</span>
+				{:else}
+					<span class="text-ink-muted">
 						{estimateError
-							? isEn
-								? `Using local estimate (${estimateError})`
-								: `Memakai estimasi lokal (${estimateError})`
+							? `${isEn ? 'Local estimate' : 'Estimasi lokal'} (${estimateError})`
 							: isEn
-								? 'Using local estimate (server unreachable)'
-								: 'Memakai estimasi lokal (server belum terjangkau)'}
-					</div>
-				{:else if estimateStatus === 'local'}
-					<div class="mt-0.5 text-sm text-ink-muted">
-						{isEn ? 'Local estimate (API URL not set)' : 'Estimasi lokal (URL API belum diatur)'}
-					</div>
+								? 'Local calculation active'
+								: 'Kalkulasi lokal aktif'}
+					</span>
 				{/if}
 			</div>
 		</div>
 
-		<details class="rounded-xl border border-border bg-surface-alt p-3 text-sm">
+		{#if submittedTicketRef}
+			<div class="space-y-2 rounded-xl bg-accent-soft p-4 text-sm">
+				<div class="font-semibold text-ink tabular-nums">
+					{isEn
+						? `Proofing draft registered: ${submittedTicketRef}`
+						: `Draf tiket proofing tercatat: ${submittedTicketRef}`}
+				</div>
+				<p class="text-ink-muted">
+					{isEn
+						? 'Your configuration is locked in local draft. Copy the brief below or continue when escrow checkout opens.'
+						: 'Spesifikasi rakitanmu sudah terkunci. Salin ringkasan brief di bawah untuk konfirmasi sketsa ukuran bersama admin dan bengkel mitra.'}
+				</p>
+			</div>
+		{:else}
+			<div class="grid gap-3 sm:grid-cols-2">
+				<div>
+					<label for="buyer-name" class="block text-sm font-medium text-ink">
+						{isEn ? 'Your name' : 'Nama pemesan'}
+					</label>
+					<input
+						id="buyer-name"
+						bind:value={buyerName}
+						placeholder={isEn ? 'Full name' : 'Nama lengkap'}
+						class="mt-1 w-full rounded-xl border border-border bg-surface px-3 py-2 text-base text-ink"
+					/>
+				</div>
+				<div>
+					<label for="buyer-wa" class="block text-sm font-medium text-ink">
+						{isEn ? 'WhatsApp number (for proofing)' : 'Nomor WhatsApp (kiriman proofing)'}
+					</label>
+					<input
+						id="buyer-wa"
+						type="tel"
+						bind:value={buyerWhatsapp}
+						placeholder="0812xxxxxxxx"
+						class="mt-1 w-full rounded-xl border border-border bg-surface px-3 py-2 text-base text-ink tabular-nums"
+					/>
+				</div>
+			</div>
+		{/if}
+
+		<div class="flex flex-wrap items-center justify-end gap-3 pt-1">
+			<button
+				type="button"
+				onclick={copyOrderSummary}
+				class="cursor-pointer rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-medium text-ink transition-[border-color] duration-150 hover:border-ink-muted"
+			>
+				{copiedBrief
+					? isEn
+						? 'Brief copied'
+						: 'Ringkasan tersalin'
+					: isEn
+						? 'Copy order summary'
+						: 'Salin ringkasan pesanan'}
+			</button>
+
+			{#if !submittedTicketRef}
+				<button
+					type="button"
+					onclick={submitProofingRequest}
+					class="cursor-pointer rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink transition-[background-color] duration-150 hover:bg-accent-hover"
+				>
+					{isEn ? 'Lock brief for digital proofing' : 'Kunci brief & ajukan proofing'}
+				</button>
+			{/if}
+		</div>
+
+		<details class="rounded-xl bg-surface-alt p-3 text-sm">
 			<summary class="cursor-pointer font-medium text-ink">
-				{isEn ? 'View structured JSON brief (custom_brief)' : 'Lihat JSON terstruktur (custom_brief)'}
+				{isEn ? 'Technical JSON payload (custom_brief)' : 'Payload teknis JSON (custom_brief)'}
 			</summary>
-			<pre class="mt-2 max-h-48 overflow-auto text-sm text-ink-muted">{JSON.stringify(briefPayload, null, 2)}</pre>
+			<pre class="mt-2 max-h-40 overflow-auto font-sans text-sm text-ink-muted tabular-nums">{JSON.stringify(briefPayload, null, 2)}</pre>
 		</details>
 	</div>
 </dialog>

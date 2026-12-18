@@ -633,9 +633,9 @@
 					const isDark = nextTheme === 'dark';
 					shadowMat.map = isDark ? darkShadowTex : lightShadowTex;
 					shadowMat.needsUpdate = true;
-					rimLight.color.setHex(isDark ? 0x39ff14 : 0xffe6cc);
-					rimLight.intensity = isDark ? 1.3 : 1.05;
-					keyLight.intensity = isDark ? 2.1 : 1.85;
+					rimLight.color.setHex(isDark ? 0x9ef01a : 0xd9f99d);
+					rimLight.intensity = isDark ? 1.3 : 1.0;
+					keyLight.intensity = isDark ? 2.1 : 1.88;
 				};
 
 				rebuildMeshFn = rebuildMesh;
